@@ -1,0 +1,39 @@
+tillroll License
+
+Copyright (c) 2026 Ibrahim Mursal. All rights reserved.
+
+tillroll is free to use, but it is not open source. This license says what you
+may and may not do with it.
+
+You may, free of charge:
+
+  1. Download, install and run tillroll for any purpose, personal or
+     commercial, including at work and in automated tests.
+  2. Install unmodified copies from npm or GitHub as a dependency of your own
+     projects.
+  3. Read the source code, and change it for your own use, as long as you do
+     not share the changed version with anyone.
+
+You may not:
+
+  1. Sell, rent, lease or sublicense tillroll, or charge anyone for access to it.
+  2. Copy any part of its code, design or assets into another product,
+     project or service.
+  3. Publish, distribute or host a modified version or a fork of tillroll.
+  4. Remove or change this license, the copyright notice or the
+     "Developed by Owlava.com" credit.
+
+If you send a contribution, such as a pull request or a patch, you allow the
+copyright holder to use, change and release it under any terms.
+
+If you break these terms, your permission to use tillroll ends automatically.
+
+For any use not allowed here, ask for permission: https://owlava.com
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

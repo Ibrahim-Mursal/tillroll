@@ -1,0 +1,190 @@
+import net from 'node:net';
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Decoder } from '../web/core/decoder.js';
+
+const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const STATES = { paper: ['ok', 'low', 'out'], cover: ['closed', 'open'] };
+const MAX_HELD = 16 * 1024 * 1024;
+
+function listen(server, port, host) {
+  return new Promise((resolve, reject) => {
+    server.once('error', (e) => reject(e.code === 'EADDRINUSE' ? new Error(`Port ${port} is already in use`) : e));
+    server.listen(port, host, () => resolve(server.address().port));
+  });
+}
+
+export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1', width = 576, encoding = null, keep = 50, idleMs = 2000 } = {}) {
+  const state = { paper: 'ok', cover: 'closed' };
+  const receipts = [];
+  const jobs = new Set();
+  const viewers = new Set();
+  const sockets = new Set();
+  const offline = () => state.paper === 'out' || state.cover === 'open';
+
+  function send(type, data) {
+    for (const v of viewers) v.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+
+  function createJob(reply = () => {}) {
+    let held = [];
+    let heldBytes = 0;
+    let ended = false;
+    let timer;
+    let mark = '';
+    const decoder = new Decoder({
+      width, encoding, state,
+      onReply: reply,
+      onEvent: (e) => send('printer', e),
+      onReceipt: (r) => {
+        const receipt = { id: randomUUID(), time: Date.now(), ...r };
+        receipts.push(receipt);
+        if (receipts.length > keep) receipts.shift();
+        send('receipt', receipt);
+      },
+    });
+
+    function print(chunk) {
+      decoder.push(chunk);
+      // Status polling must not postpone the idle flush, so only new ink restarts it.
+      const now = `${decoder.items.length}/${decoder.line.length}/${decoder.x}`;
+      if (now === mark) return;
+      mark = now;
+      clearTimeout(timer);
+      timer = setTimeout(() => decoder.flush(), idleMs);
+    }
+    function finish() {
+      clearTimeout(timer);
+      decoder.end();
+      jobs.delete(job);
+    }
+    const job = {
+      push(chunk) {
+        if (!offline()) return print(chunk);
+        // Like real hardware: the job waits, but real-time status is answered straight away.
+        for (let i = 0; i + 2 < chunk.length; i++) {
+          if (chunk[i] === 0x10 && chunk[i + 1] === 0x04 && chunk[i + 2] >= 1 && chunk[i + 2] <= 4) {
+            decoder.reply(decoder.realtimeStatus(chunk[i + 2]));
+            chunk = Buffer.concat([chunk.subarray(0, i), chunk.subarray(i + 3)]);
+            i--;
+          }
+        }
+        heldBytes += chunk.length;
+        if (heldBytes > MAX_HELD) return false;
+        held.push(chunk);
+      },
+      end() {
+        ended = true;
+        if (!offline() || !held.length) finish();
+      },
+      stateChanged() {
+        decoder.statusChanged();
+        if (offline()) return;
+        const waiting = held;
+        held = [];
+        heldBytes = 0;
+        waiting.forEach(print);
+        if (ended) finish();
+      },
+    };
+    jobs.add(job);
+    return job;
+  }
+
+  const printer = net.createServer((socket) => {
+    sockets.add(socket);
+    const job = createJob((bytes) => { if (socket.writable) socket.write(bytes); });
+    socket.on('data', (chunk) => { if (job.push(chunk) === false) socket.destroy(); });
+    socket.on('error', () => {});
+    socket.on('close', () => { sockets.delete(socket); job.end(); });
+  });
+
+  function setState(next) {
+    for (const [k, v] of Object.entries(next)) if (!STATES[k]?.includes(v)) throw new Error(`Unknown state ${k}=${v}`);
+    Object.assign(state, next);
+    for (const job of [...jobs]) job.stateChanged();
+    send('state', state);
+  }
+
+  async function readBody(req) {
+    const parts = [];
+    let size = 0;
+    for await (const p of req) {
+      size += p.length;
+      if (size > MAX_HELD) throw new Error('Too large');
+      parts.push(p);
+    }
+    return Buffer.concat(parts);
+  }
+
+  async function handle(req, res) {
+    const reply = (status, body = '', type = 'text/plain; charset=utf-8') => {
+      res.writeHead(status, {
+        'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'",
+      });
+      res.end(body);
+    };
+    // Only loopback names, so a web page cannot reach this through DNS rebinding.
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '')) return reply(403, 'Forbidden');
+    let pathname;
+    try { pathname = decodeURIComponent(req.url.split('?')[0]); } catch { return reply(400, 'Bad request'); }
+
+    if (req.method === 'POST') {
+      // A custom header cannot be sent cross-site without a CORS preflight, which is never granted.
+      if (req.headers['x-tillroll'] !== '1') return reply(403, 'Forbidden');
+      try {
+        if (pathname === '/api/state') setState(JSON.parse(await readBody(req)));
+        else if (pathname === '/api/print') { const job = createJob(); job.push(await readBody(req)); job.end(); }
+        else if (pathname === '/api/clear') { receipts.length = 0; send('clear', {}); }
+        else return reply(404, 'Not found');
+      } catch (e) {
+        return reply(400, e.message);
+      }
+      return reply(204);
+    }
+    if (req.method !== 'GET') return reply(405, 'Method not allowed');
+    if (pathname === '/api/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, width, state, receipts })}\n\n`);
+      viewers.add(res);
+      res.on('close', () => viewers.delete(res));
+      return;
+    }
+    const file = path.resolve(WEB, '.' + (pathname === '/' ? '/index.html' : pathname));
+    const type = TYPES[path.extname(file)];
+    if (!file.startsWith(WEB + path.sep) || !type) return reply(404, 'Not found');
+    let body;
+    try { body = await readFile(file); } catch { return reply(404, 'Not found'); }
+    reply(200, body, type);
+  }
+
+  const ui = http.createServer((req, res) => {
+    handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+  });
+
+  const app = {
+    state, receipts, setState, port, uiPort,
+    async listen() {
+      app.port = await listen(printer, port, host);
+      try {
+        app.uiPort = await listen(ui, uiPort, '127.0.0.1');
+      } catch (e) {
+        printer.close();
+        throw e;
+      }
+    },
+    close() {
+      for (const s of sockets) s.destroy();
+      for (const v of viewers) v.end();
+      printer.close();
+      ui.close();
+      ui.closeAllConnections();
+    },
+  };
+  return app;
+}

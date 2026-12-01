@@ -1,0 +1,18 @@
+{
+  "name": "tillroll",
+  "version": "0.1.0",
+  "description": "A fake receipt printer for developers. Point your POS app at localhost:9100 and watch receipts print in your browser.",
+  "type": "module",
+  "bin": { "tillroll": "bin/tillroll.js" },
+  "files": ["bin", "src", "web"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node bin/tillroll.js",
+    "test": "node --test"
+  },
+  "keywords": ["escpos", "esc-pos", "receipt", "thermal-printer", "printer", "emulator", "simulator", "pos", "point-of-sale", "epson", "testing"],
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Ibrahim-Mursal",
+  "repository": { "type": "git", "url": "git+https://github.com/Ibrahim-Mursal/tillroll.git" },
+  "homepage": "https://github.com/Ibrahim-Mursal/tillroll#readme"
+}

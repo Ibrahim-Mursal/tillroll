@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tillroll</title>
+  <meta name="description" content="A fake receipt printer for developers.">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main class="stage" aria-label="Printer">
+    <div class="run" id="run" tabindex="0">
+      <p class="hint" id="hint">Send a receipt to <b id="hint-address">localhost:9100</b></p>
+      <div class="paper" id="paper" hidden></div>
+    </div>
+    <div class="printer">
+      <div class="slot"></div>
+      <div class="face">
+        <span class="name" aria-hidden="true">tillroll</span>
+        <span class="leds" aria-hidden="true"><i id="led-power"></i><i id="led-paper" class="off"></i></span>
+      </div>
+      <div class="drawer" id="drawer" aria-hidden="true"><span>drawer open</span></div>
+    </div>
+  </main>
+
+  <aside class="panel">
+    <header>
+      <h1>tillroll</h1>
+      <p id="address">Connecting…</p>
+    </header>
+
+    <section class="controls" aria-label="Printer controls">
+      <fieldset class="device">
+        <legend>Paper</legend>
+        <label><input type="radio" name="paper" value="ok" checked><span>Loaded</span></label>
+        <label><input type="radio" name="paper" value="low"><span>Low</span></label>
+        <label><input type="radio" name="paper" value="out"><span>Out</span></label>
+      </fieldset>
+      <fieldset class="device">
+        <legend>Cover</legend>
+        <label><input type="radio" name="cover" value="closed" checked><span>Closed</span></label>
+        <label><input type="radio" name="cover" value="open"><span>Open</span></label>
+      </fieldset>
+      <div class="buttons">
+        <button id="sample" class="primary">Print sample</button>
+        <button id="open-file">Open a file</button>
+        <input type="file" id="file" hidden>
+        <button id="clear">Clear</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+    </section>
+
+    <section aria-labelledby="h-receipts">
+      <h2 id="h-receipts">Receipts</h2>
+      <p class="empty" id="no-receipts">Nothing printed yet.</p>
+      <ol class="receipts" id="receipts"></ol>
+    </section>
+
+    <section class="inspect" aria-labelledby="h-commands" id="inspect" hidden>
+      <div class="bar">
+        <h2 id="h-commands">Commands</h2>
+        <button id="save">Save PNG</button>
+        <button id="copy">Copy text</button>
+      </div>
+      <label class="filter"><input type="checkbox" id="problems"> Only problems (<span id="problem-count">0</span>)</label>
+      <div class="table" tabindex="0" role="region" aria-labelledby="h-commands">
+        <table>
+          <thead><tr><th scope="col">Offset</th><th scope="col">Command</th><th scope="col">Bytes</th></tr></thead>
+          <tbody id="commands"></tbody>
+        </table>
+      </div>
+    </section>
+  </aside>
+</body>
+</html>

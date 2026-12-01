@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import http from 'node:http';
+import { once } from 'node:events';
+import { createTillroll } from '../src/server.js';
+import { sampleReceipt } from '../web/core/sample.js';
+
+async function start(t, options = {}) {
+  const app = createTillroll({ port: 0, uiPort: 0, idleMs: 150, ...options });
+  await app.listen();
+  t.after(() => app.close());
+  return app;
+}
+async function connect(app) {
+  const s = net.connect(app.port, '127.0.0.1');
+  await once(s, 'connect');
+  return s;
+}
+async function until(fn, ms = 2000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.fail('timed out');
+}
+function request(app, { method = 'GET', path = '/', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ port: app.uiPort, host: '127.0.0.1', method, path, headers }, (res) => {
+      let text = '';
+      res.on('data', (d) => (text += d));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+const post = (app, path, body, headers = { 'x-tillroll': '1' }) => request(app, { method: 'POST', path, body, headers });
+
+test('a receipt sent over TCP is stored', async (t) => {
+  const app = await start(t);
+  (await connect(app)).end(sampleReceipt());
+  const [r] = await until(() => app.receipts.length && app.receipts);
+  assert.equal(r.cut, 'full');
+  assert.ok(r.id && r.time);
+  assert.deepEqual(r.commands.filter((c) => c.unknown), []);
+});
+
+test('a receipt without a cut appears once the connection goes quiet', async (t) => {
+  const app = await start(t);
+  const s = await connect(app);
+  t.after(() => s.destroy());
+  s.write('no cut\n');
+  await until(() => app.receipts.length === 1);
+});
+
+test('status is answered on the same socket', async (t) => {
+  const app = await start(t);
+  const s = await connect(app);
+  t.after(() => s.destroy());
+  s.write(Uint8Array.of(0x10, 4, 1));
+  assert.deepEqual([...(await once(s, 'data'))[0]], [0x12]);
+});
+
+test('paper out holds the job, still answers status, and prints once paper is back', async (t) => {
+  const app = await start(t);
+  app.setState({ paper: 'out' });
+  const s = await connect(app);
+  t.after(() => s.destroy());
+  s.write(Buffer.concat([Buffer.from('held\n'), Buffer.from([0x10, 4, 4])]));
+  assert.deepEqual([...(await once(s, 'data'))[0]], [0x7e]);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(app.receipts.length, 0);
+  app.setState({ paper: 'ok' });
+  await until(() => app.receipts.length === 1);
+});
+
+test('a job sent while the cover is open survives the sender hanging up', async (t) => {
+  const app = await start(t);
+  app.setState({ cover: 'open' });
+  const s = await connect(app);
+  s.end('held\n');
+  await once(s, 'close');
+  assert.equal(app.receipts.length, 0);
+  app.setState({ cover: 'closed' });
+  await until(() => app.receipts.length === 1);
+});
+
+test('automatic status is pushed when the state changes', async (t) => {
+  const app = await start(t);
+  const s = await connect(app);
+  t.after(() => s.destroy());
+  s.write(Uint8Array.of(0x1d, 0x61, 0xff));
+  assert.deepEqual([...(await once(s, 'data'))[0]], [0x10, 0, 0, 0]);
+  app.setState({ cover: 'open' });
+  assert.deepEqual([...(await once(s, 'data'))[0]], [0x38, 0, 0, 0]);
+});
+
+test('a dropped connection does not take the server down', async (t) => {
+  const app = await start(t);
+  const s = await connect(app);
+  s.write(Uint8Array.of(0x1d, 0x76, 0x30));
+  s.resetAndDestroy();
+  await new Promise((r) => setTimeout(r, 50));
+  (await connect(app)).end('still here\n');
+  await until(() => app.receipts.some((r) => r.items.some((i) => i.runs?.[0].text === 'still here')));
+});
+
+test('history is capped', async (t) => {
+  const app = await start(t, { keep: 3 });
+  (await connect(app)).end('a\n\x1dV\0b\n\x1dV\0c\n\x1dV\0d\n\x1dV\0');
+  await until(() => app.receipts.length === 3 && app.receipts.at(-1).items[0].runs[0].text === 'd');
+});
+
+test('serves the viewer, and nothing outside it', async (t) => {
+  const app = await start(t);
+  const page = await request(app);
+  assert.equal(page.status, 200);
+  assert.match(page.text, /tillroll/);
+  assert.ok(page.headers['content-security-policy']);
+  for (const path of ['/../package.json', '/%2e%2e/package.json', '/..%5cpackage.json', '/%00', '/%', '/core'])
+    assert.notEqual((await request(app, { path })).status, 200, path);
+});
+
+test('other sites cannot read or drive it', async (t) => {
+  const app = await start(t);
+  assert.equal((await request(app, { headers: { host: 'evil.example' } })).status, 403);
+  assert.equal((await post(app, '/api/state', '{"paper":"out"}', {})).status, 403);
+  assert.equal(app.state.paper, 'ok');
+});
+
+test('the viewer API prints, changes state and clears', async (t) => {
+  const app = await start(t);
+  assert.equal((await post(app, '/api/print', Buffer.from('hi\n'))).status, 204);
+  assert.equal(app.receipts.length, 1);
+  assert.equal((await post(app, '/api/state', '{"paper":"low"}')).status, 204);
+  assert.equal(app.state.paper, 'low');
+  assert.equal((await post(app, '/api/state', '{"paper":"purple"}')).status, 400);
+  assert.equal((await post(app, '/api/state', 'nope')).status, 400);
+  assert.equal((await post(app, '/api/clear')).status, 204);
+  assert.equal(app.receipts.length, 0);
+});
+
+test('a port already in use is reported clearly', async (t) => {
+  const app = await start(t);
+  const second = createTillroll({ port: app.port, uiPort: 0 });
+  await assert.rejects(second.listen(), /already in use/);
+});
