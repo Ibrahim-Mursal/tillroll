@@ -18,6 +18,15 @@ function cup() {
   return [0x1d, 0x76, 0x30, 0, w / 8, 0, h, 0, ...bits];
 }
 
+// Fits a small label: name, price and a barcode.
+export function sampleLabel() {
+  return Uint8Array.from([
+    0x1b, 0x40, 0x1b, 0x61, 1, 0x1d, 0x21, 0x11, ...ascii('OAT COOKIE\n'), 0x1d, 0x21, 0,
+    ...ascii('80 g   3.50\n'), 0x1b, 0x4a, 12,
+    0x1d, 0x68, 60, 0x1d, 0x77, 2, 0x1d, 0x48, 2, 0x1d, 0x6b, 67, 12, ...ascii('400638133393'), 0x0c,
+  ]);
+}
+
 export function sampleReceipt({ columns = 48, time = new Date() } = {}) {
   const out = [];
   const raw = (...b) => out.push(...b);

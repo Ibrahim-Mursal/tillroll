@@ -1,6 +1,6 @@
 # tillroll
 
-**A fake receipt printer for developers.** Point your POS app at `localhost:9100` and watch receipts print in your browser.
+**A fake receipt and label printer for developers.** Point your POS app at `localhost:9100` and watch receipts print in your browser.
 
 ![A receipt printing in tillroll](https://raw.githubusercontent.com/Ibrahim-Mursal/tillroll/main/docs/demo.gif)
 
@@ -12,11 +12,12 @@ No printer, no paper, no drivers and no dependencies. Needs Node 20 or newer.
 
 ## Why
 
-Building anything that prints receipts means owning the printer, burning through paper, and guessing which byte broke the layout. tillroll speaks ESC/POS on the same port a network printer does, so your app can't tell the difference.
+Building anything that prints receipts means owning the printer, burning through paper, and guessing which byte broke the layout. tillroll speaks ESC/POS (receipts) and PPLB (labels) on the same port a network printer does, so your app can't tell the difference.
 
 - **See the receipt** drawn dot for dot: text, sizes, inverse, images, QR codes and barcodes you can scan off the screen.
 - **See the bytes.** Every command is listed with its offset and meaning, and ones it doesn't understand are flagged.
 - **Break it on purpose.** Run out of paper or open the cover, and tillroll answers status requests the way a printer would. Jobs wait until you fix it.
+- **Change the paper.** Receipt rolls or labels, in common sizes or your own, while it runs. Print too much for one label and it runs over the gap, as it would on a real roll.
 - **Catch drawer kicks.** The cash drawer slides open.
 - **Keep the result** as a PNG or plain text.
 
@@ -53,20 +54,43 @@ printf 'Hello\n\x1dV\x00' | nc localhost 9100
 
 You can also drop a file of raw ESC/POS bytes onto the viewer.
 
+## Use it as a Windows printer
+
+```
+npx tillroll install
+```
+
+This adds a printer called **tillroll** to Windows, so programs that print through a Windows printer can choose it. Windows asks for permission once. Keep tillroll running while you print; jobs wait in the Windows queue until it is. `npx tillroll uninstall` removes it.
+
+It uses the built-in `Generic / Text Only` driver, which passes raw ESC/POS through untouched. Ordinary documents come out as plain text. To use a driver you already have, add `--driver "Driver name"`; tillroll can only draw what that driver sends if it sends ESC/POS.
+
 ## Options
 
 | Option | What it does |
 |---|---|
-| `--width 58` | 58 mm paper instead of 80 mm |
+| `--width 58` | Receipt paper width in mm, 40 to 112 (default 80) |
+| `--label 50x30` | Load labels of this size in mm instead of a receipt roll |
 | `--port 9200` | Printer port (default 9100) |
 | `--ui-port 9201` | Viewer port (default 9101) |
+| `--dpi 300` | Label resolution, 203 or 300 (default 203) |
+| `--language pplb` | Skip detection and use `escpos` or `pplb` for every job |
 | `--encoding utf-8` | Decode text as `utf-8`, `gb18030`, `shift_jis`, `big5` or `euc-kr` |
 | `--host 0.0.0.0` | Accept jobs from other devices, such as a tablet |
 | `--no-open` | Don't open the browser |
 
 By default only your own computer can reach tillroll. With `--host`, other devices can send print jobs, but the viewer stays private to your machine.
 
+## Labels
+
+PPLB is the label language of Argox printers and follows EPL2. tillroll recognises it from the first lines of a job, so there is nothing to switch on. Load labels of your real size in the viewer, and set the resolution to match your printer. If a job is made for a different label, the command list says so.
+
+Supported: text in fonts 1 to 5, images (`GW`), lines, boxes and diagonals, rotation, inverse, QR, and CODE128, CODE39, ITF, CODABAR, EAN13, EAN8 and UPC-A barcodes. Wide bars are always three times the narrow ones. Not yet: stored forms and graphics, variables, counters, downloaded fonts and status replies.
+
+Labels often come out of the printer sideways or upside down on purpose. **Turn** rotates the view.
+
 ## What it supports
+
+This is the ESC/POS side.
 
 | Area | Supported |
 |---|---|

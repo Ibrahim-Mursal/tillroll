@@ -143,6 +143,37 @@ test('the viewer API prints, changes state and clears', async (t) => {
   assert.equal(app.receipts.length, 0);
 });
 
+test('paper is changed from the viewer, for new jobs and idle connections', async (t) => {
+  const app = await start(t);
+  const s = await connect(app);
+  t.after(() => s.destroy());
+  s.write(Uint8Array.of(0x10, 4, 1));
+  await once(s, 'data');
+  assert.equal((await post(app, '/api/paper', '{"type":"label","width":50,"height":30}')).status, 204);
+  s.write('idle\n');
+  (await connect(app)).end('new\n');
+  await until(() => app.receipts.length === 2);
+  assert.deepEqual(app.receipts.map((r) => [r.width, r.label]), [[400, 240], [400, 240]]);
+  for (const bad of ['{"type":"roll","width":9999}', 'null', '[]', 'nope']) assert.equal((await post(app, '/api/paper', bad)).status, 400, bad);
+  assert.equal((await post(app, '/api/paper', '{"type":"roll","width":58}', {})).status, 403);
+});
+
+test('a label sent over TCP is recognised, and one held by an open cover keeps its image intact', async (t) => {
+  const app = await start(t);
+  const job = Buffer.concat([Buffer.from('N\r\nq80\r\nQ8,24\r\nGW0,0,10,1,'), Buffer.from([0x10, 4, 1, 0x10, 4, 2, 1, 2, 3, 4]), Buffer.from('\r\nP1\r\n')]);
+  app.setState({ cover: 'open' });
+  const s = await connect(app);
+  s.end(job);
+  await once(s, 'close');
+  app.setState({ cover: 'closed' });
+  (await connect(app)).end(job);
+  await until(() => app.receipts.length === 2);
+  for (const r of app.receipts) {
+    assert.equal(r.drawing, true);
+    assert.deepEqual([...Buffer.from(r.items[0].bits, 'base64')], [0x10, 4, 1, 0x10, 4, 2, 1, 2, 3, 4].map((b) => ~b & 255));
+  }
+});
+
 test('a port already in use is reported clearly', async (t) => {
   const app = await start(t);
   const second = createTillroll({ port: app.port, uiPort: 0 });

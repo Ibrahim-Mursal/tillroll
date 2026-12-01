@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>tillroll</title>
-  <meta name="description" content="A fake receipt printer for developers.">
+  <meta name="description" content="A fake receipt and label printer for developers.">
   <link rel="icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
@@ -12,7 +12,7 @@
 <body>
   <main class="stage" aria-label="Printer">
     <div class="run" id="run" tabindex="0">
-      <p class="hint" id="hint">Send a receipt to <b id="hint-address">localhost:9100</b></p>
+      <p class="hint" id="hint">Send a receipt or label to <b id="hint-address">localhost:9100</b></p>
       <div class="paper" id="paper" hidden></div>
     </div>
     <div class="printer">
@@ -32,8 +32,27 @@
     </header>
 
     <section class="controls" aria-label="Printer controls">
+      <fieldset>
+        <legend>Paper type</legend>
+        <label><input type="radio" name="type" value="roll" checked><span>Receipt</span></label>
+        <label><input type="radio" name="type" value="label"><span>Labels</span></label>
+      </fieldset>
+      <div class="field">
+        <label for="size">Size</label>
+        <select id="size"></select>
+      </div>
+      <fieldset class="resolution" id="resolution" hidden>
+        <legend>Label printer resolution</legend>
+        <label><input type="radio" name="dpi" value="203" checked><span>203 dpi</span></label>
+        <label><input type="radio" name="dpi" value="300"><span>300 dpi</span></label>
+      </fieldset>
+      <form class="custom" id="custom" hidden>
+        <div class="field"><label for="paper-width">Width (mm)</label><input id="paper-width" type="number" step="any" required></div>
+        <div class="field" id="height-field"><label for="paper-height">Height (mm)</label><input id="paper-height" type="number" step="any" required></div>
+        <button>Use this size</button>
+      </form>
       <fieldset class="device">
-        <legend>Paper</legend>
+        <legend>Paper level</legend>
         <label><input type="radio" name="paper" value="ok" checked><span>Loaded</span></label>
         <label><input type="radio" name="paper" value="low"><span>Low</span></label>
         <label><input type="radio" name="paper" value="out"><span>Out</span></label>
@@ -53,7 +72,7 @@
     </section>
 
     <section aria-labelledby="h-receipts">
-      <h2 id="h-receipts">Receipts</h2>
+      <h2 id="h-receipts">Prints</h2>
       <p class="empty" id="no-receipts">Nothing printed yet.</p>
       <ol class="receipts" id="receipts"></ol>
     </section>
@@ -61,6 +80,7 @@
     <section class="inspect" aria-labelledby="h-commands" id="inspect" hidden>
       <div class="bar">
         <h2 id="h-commands">Commands</h2>
+        <button id="turn" hidden>Turn</button>
         <button id="save">Save PNG</button>
         <button id="copy">Copy text</button>
       </div>

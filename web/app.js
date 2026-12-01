@@ -1,5 +1,6 @@
-import { Decoder } from './core/decoder.js';
-import { sampleReceipt } from './core/sample.js';
+import { Printer } from './core/printer.js';
+import { sampleLabel, sampleReceipt } from './core/sample.js';
+import { DEFAULT_PAPER, LIMITS, PRESETS, makePaper, paperName } from './core/paper.js';
 import { renderReceipt, receiptText } from './render.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +10,9 @@ const KEEP = 50;
 let receipts = [];
 let current = null;
 let drawn = null;
-let width = 576;
+let stock = DEFAULT_PAPER;
+let port = null;
+let turns = 0;
 let online = false;
 let state = { paper: 'ok', cover: 'closed' };
 const queue = [];
@@ -18,10 +21,10 @@ let printing = false;
 // --- paper ---------------------------------------------------------------
 
 function showPaper(receipt) {
-  drawn = renderReceipt(receipt);
+  drawn = renderReceipt(receipt, turns);
   const paper = $('paper');
   paper.className = 'paper';
-  paper.style.width = `calc(${drawn.width} * var(--unit))`;
+  paper.style.width = `calc(${(drawn.width * 203) / (receipt.dpi ?? 203)} * var(--unit))`;
   drawn.canvas.setAttribute('role', 'img');
   drawn.canvas.setAttribute('aria-label', receiptText(receipt));
   paper.replaceChildren(drawn.canvas);
@@ -84,6 +87,10 @@ async function drain() {
 // --- panel ---------------------------------------------------------------
 
 function title(receipt) {
+  if (receipt.drawing) {
+    const name = receipt.items.find((i) => i.type === 'text' && i.text.trim())?.text.trim() ?? 'Label';
+    return receipt.copies > 1 ? `${name} (${receipt.copies} copies)` : name;
+  }
   const line = receipt.items.find((i) => i.type === 'line' && i.runs.some((r) => r.text?.trim()));
   return line ? line.runs.map((r) => r.text ?? '').join(' ').trim() : 'Graphics only';
 }
@@ -107,6 +114,7 @@ function listReceipts() {
 
 function listCommands() {
   $('inspect').hidden = !current;
+  $('turn').hidden = !current?.drawing;
   if (!current) return;
   const bad = current.commands.filter((c) => c.unknown);
   $('problem-count').textContent = bad.length;
@@ -163,11 +171,42 @@ function showState(next) {
   $('status').textContent = stopped ? `${state.cover === 'open' ? 'Cover open' : 'Out of paper'}. Jobs wait until you fix it.` : '';
 }
 
+// Shows the loaded paper: its type, the usual sizes for it, and the custom fields if it is none of those.
+function showStock(next) {
+  stock = next;
+  document.querySelector(`input[name=type][value=${stock.type}]`).checked = true;
+  const presets = PRESETS[stock.type];
+  $('size').replaceChildren(...presets.map((p, i) => new Option(p.height ? `${p.width} × ${p.height} mm` : `${p.width} mm`, i)), new Option('Custom', 'custom'));
+  const preset = presets.findIndex((p) => p.width === stock.width && p.height === stock.height);
+  $('size').value = preset < 0 ? 'custom' : preset;
+  $('custom').hidden = preset >= 0;
+  $('resolution').hidden = stock.type === 'roll';
+  document.querySelector(`input[name=dpi][value="${stock.dpi}"]`).checked = true;
+  $('height-field').hidden = stock.type === 'roll';
+  $('paper-height').disabled = stock.type === 'roll';
+  for (const side of ['width', 'height']) {
+    const input = $(`paper-${side}`);
+    [input.min, input.max] = LIMITS[stock.type][side] ?? ['', ''];
+    input.value = stock[side] ?? '';
+  }
+  if (online) $('address').textContent = `Printing on localhost:${port}, ${paperName(stock)}`;
+}
+
+function loadPaper(next) {
+  if (online) return post('api/paper', JSON.stringify(next));
+  showStock(makePaper(next));
+}
+
 let drawerTimer;
 function kickDrawer() {
   $('drawer').classList.add('open');
   clearTimeout(drawerTimer);
   drawerTimer = setTimeout(() => $('drawer').classList.remove('open'), 2600);
+}
+
+function printerEvent(e) {
+  if (e.type === 'drawer') kickDrawer();
+  if (e.type === 'note') $('status').textContent = e.text;
 }
 
 // --- talking to the server, or standing in for it ---------------------------
@@ -183,15 +222,16 @@ async function post(path, body) {
 
 function print(bytes) {
   if (online) return post('api/print', bytes);
-  const decoder = new Decoder({
-    width,
-    onEvent: (e) => { if (e.type === 'drawer') kickDrawer(); },
+  let noted = false;
+  const decoder = new Printer({
+    paper: stock,
+    onEvent: (e) => { printerEvent(e); noted ||= e.type === 'note'; },
     onReceipt: (r) => addReceipt({ id: crypto.randomUUID(), time: Date.now(), ...r }),
   });
   const before = receipts.length;
   decoder.push(bytes);
   decoder.end();
-  $('status').textContent = receipts.length === before ? 'Those bytes print nothing.' : '';
+  if (!noted) $('status').textContent = receipts.length === before ? 'Those bytes print nothing.' : '';
 }
 
 function demoMode() {
@@ -205,8 +245,8 @@ function connect() {
   events.addEventListener('hello', (e) => {
     const hello = JSON.parse(e.data);
     online = true;
-    width = hello.width;
-    $('address').textContent = `Printing on localhost:${hello.port}, ${width === 384 ? 58 : 80} mm paper`;
+    port = hello.port;
+    showStock(hello.paper);
     $('hint-address').textContent = `localhost:${hello.port}`;
     receipts = hello.receipts;
     current = null;
@@ -217,8 +257,9 @@ function connect() {
   });
   events.addEventListener('receipt', (e) => addReceipt(JSON.parse(e.data)));
   events.addEventListener('state', (e) => showState(JSON.parse(e.data)));
+  events.addEventListener('media', (e) => showStock(JSON.parse(e.data)));
   events.addEventListener('clear', clearAll);
-  events.addEventListener('printer', (e) => { if (JSON.parse(e.data).type === 'drawer') kickDrawer(); });
+  events.addEventListener('printer', (e) => printerEvent(JSON.parse(e.data)));
   events.onerror = () => {
     if (online) {
       $('address').textContent = 'tillroll has stopped. Start it again and this page will reconnect.';
@@ -231,17 +272,35 @@ function connect() {
 
 // --- controls --------------------------------------------------------------
 
-const columns = () => (width === 384 ? 32 : 48);
 const printFile = async (file) => { if (file) print(new Uint8Array(await file.arrayBuffer())); };
 
-$('sample').onclick = () => print(sampleReceipt({ columns: columns() }));
+$('sample').onclick = () => print(stock.type === 'label' ? sampleLabel() : sampleReceipt({ columns: Math.floor(stock.dots / 12) }));
 $('open-file').onclick = () => $('file').click();
 $('file').onchange = async () => { await printFile($('file').files[0]); $('file').value = ''; };
 $('clear').onclick = () => (online ? post('api/clear') : clearAll());
 $('problems').onchange = listCommands;
-for (const input of document.querySelectorAll('fieldset input')) input.onchange = () => post('api/state', JSON.stringify({ [input.name]: input.value }));
+for (const input of document.querySelectorAll('.device input')) input.onchange = () => post('api/state', JSON.stringify({ [input.name]: input.value }));
 
-$('save').onclick = () => renderReceipt(current).canvas.toBlob((blob) => {
+const dpi = () => Number(document.querySelector('input[name=dpi]:checked').value);
+for (const input of document.querySelectorAll('input[name=type]')) input.onchange = () => loadPaper({ type: input.value, ...PRESETS[input.value][1], dpi: dpi() });
+for (const input of document.querySelectorAll('input[name=dpi]')) input.onchange = () => loadPaper({ ...stock, dpi: dpi() });
+$('size').onchange = () => {
+  const preset = PRESETS[stock.type][$('size').value];
+  if (preset) return loadPaper({ type: stock.type, ...preset, dpi: dpi() });
+  $('custom').hidden = false;
+  $('paper-width').focus();
+};
+$('custom').onsubmit = (e) => {
+  e.preventDefault();
+  loadPaper({ type: stock.type, dpi: dpi(), width: $('paper-width').valueAsNumber, ...(stock.type === 'label' && { height: $('paper-height').valueAsNumber }) });
+};
+
+$('turn').onclick = () => {
+  if (printing) return;
+  turns = (turns + 1) % 4;
+  select(current, true);
+};
+$('save').onclick = () => renderReceipt(current, turns).canvas.toBlob((blob) => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `receipt-${current.id.slice(0, 8)}.png`;
@@ -267,4 +326,5 @@ addEventListener('drop', (e) => {
   printFile(e.dataTransfer.files[0]);
 });
 
+showStock(stock);
 connect();

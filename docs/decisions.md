@@ -6,3 +6,6 @@
 | 2026-12-01 | Node + vanilla JS, no dependencies, no build step | `npx tillroll` stays instant, and the same decoder runs in the browser |
 | 2026-12-01 | Listen on 127.0.0.1 unless `--host` is given | Receipts can hold customer data |
 | 2026-12-01 | Draw text cell by cell, without shaping | A real printer does this, so broken Arabic should look broken here too |
+| 2026-12-02 | `tillroll install` adds a real Windows print queue on a local TCP port | Programs see an ordinary printer, with no custom driver to write or sign |
+| 2026-12-02 | Paper is chosen in the viewer or with `--width` / `--label`; a job being printed keeps the paper it started on | Changing paper mid-receipt would redraw half of it at another width |
+| 2026-12-02 | PPLB labels, detected from the first lines of each job | Real apps and drivers announce themselves there, so nobody has to choose; `--language` overrides it |

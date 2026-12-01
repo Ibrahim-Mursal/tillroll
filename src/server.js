@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Decoder } from '../web/core/decoder.js';
+import { Printer } from '../web/core/printer.js';
+import { DEFAULT_PAPER, makePaper } from '../web/core/paper.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -18,7 +19,7 @@ function listen(server, port, host) {
   });
 }
 
-export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1', width = 576, encoding = null, keep = 50, idleMs = 2000 } = {}) {
+export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1', paper = DEFAULT_PAPER, language = 'auto', encoding = null, keep = 50, idleMs = 2000 } = {}) {
   const state = { paper: 'ok', cover: 'closed' };
   const receipts = [];
   const jobs = new Set();
@@ -36,8 +37,8 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     let ended = false;
     let timer;
     let mark = '';
-    const decoder = new Decoder({
-      width, encoding, state,
+    const decoder = new Printer({
+      paper, language, encoding, state,
       onReply: reply,
       onEvent: (e) => send('printer', e),
       onReceipt: (r) => {
@@ -51,7 +52,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     function print(chunk) {
       decoder.push(chunk);
       // Status polling must not postpone the idle flush, so only new ink restarts it.
-      const now = `${decoder.items.length}/${decoder.line.length}/${decoder.x}`;
+      const now = decoder.mark;
       if (now === mark) return;
       mark = now;
       clearTimeout(timer);
@@ -66,9 +67,11 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
       push(chunk) {
         if (!offline()) return print(chunk);
         // Like real hardware: the job waits, but real-time status is answered straight away.
-        for (let i = 0; i + 2 < chunk.length; i++) {
+        // Label jobs have no such requests, and the same bytes can turn up inside their images.
+        const labels = decoder.isPplb(held.length ? Buffer.concat([held[0], chunk]) : chunk);
+        for (let i = 0; !labels && i + 2 < chunk.length; i++) {
           if (chunk[i] === 0x10 && chunk[i + 1] === 0x04 && chunk[i + 2] >= 1 && chunk[i + 2] <= 4) {
-            decoder.reply(decoder.realtimeStatus(chunk[i + 2]));
+            decoder.answerStatus(chunk[i + 2]);
             chunk = Buffer.concat([chunk.subarray(0, i), chunk.subarray(i + 3)]);
             i--;
           }
@@ -81,6 +84,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
         ended = true;
         if (!offline() || !held.length) finish();
       },
+      setPaper: (p) => decoder.setPaper(p),
       stateChanged() {
         decoder.statusChanged();
         if (offline()) return;
@@ -108,6 +112,12 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     Object.assign(state, next);
     for (const job of [...jobs]) job.stateChanged();
     send('state', state);
+  }
+
+  function setPaper(next) {
+    paper = makePaper(next ?? {});
+    for (const job of jobs) job.setPaper(paper);
+    send('media', paper);
   }
 
   async function readBody(req) {
@@ -139,6 +149,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
       if (req.headers['x-tillroll'] !== '1') return reply(403, 'Forbidden');
       try {
         if (pathname === '/api/state') setState(JSON.parse(await readBody(req)));
+        else if (pathname === '/api/paper') setPaper(JSON.parse(await readBody(req)));
         else if (pathname === '/api/print') { const job = createJob(); job.push(await readBody(req)); job.end(); }
         else if (pathname === '/api/clear') { receipts.length = 0; send('clear', {}); }
         else return reply(404, 'Not found');
@@ -150,7 +161,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     if (req.method !== 'GET') return reply(405, 'Method not allowed');
     if (pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, width, state, receipts })}\n\n`);
+      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, paper, state, receipts })}\n\n`);
       viewers.add(res);
       res.on('close', () => viewers.delete(res));
       return;

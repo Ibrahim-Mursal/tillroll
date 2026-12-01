@@ -24,12 +24,12 @@ body {
 .hint { margin: 0 0 40px; font-size: 22px; text-align: center; padding: 0 20px; }
 .hint b { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
 
-.paper { flex: none; overflow: hidden; background: #fdfdfb; box-shadow: 0 0 22px rgb(80 50 0 / 0.28); max-width: calc(100vw - 48px); }
+.paper { flex: none; overflow: hidden; background: #fdfdfb; box-shadow: 0 0 22px rgb(80 50 0 / 0.28); max-width: calc(100% - 48px); }
 .paper canvas { display: block; width: 100%; }
 .paper.full { margin-bottom: 18px; }
 .paper.partial { margin-bottom: 8px; }
 
-.printer { flex: none; align-self: center; width: min(560px, calc(100% - 32px)); position: relative; z-index: 1; margin-bottom: 46px; }
+.printer { flex: none; align-self: center; width: min(660px, calc(100% - 32px)); position: relative; z-index: 1; margin-bottom: 46px; }
 .slot { height: 16px; background: #000; border-radius: 14px 14px 0 0; box-shadow: inset 0 5px 0 #34323d; }
 .face { height: 92px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; background: var(--ink); border-radius: 0 0 14px 14px; position: relative; z-index: 1; }
 .name { color: #fff; font-size: 21px; font-weight: 600; }
@@ -47,7 +47,7 @@ h1 { margin: 0; font-size: 26px; line-height: 1.1; }
 h2 { margin: 0; font-size: 16px; }
 header p { margin: 4px 0 0; color: var(--soft); }
 .controls { display: grid; grid-template-columns: 3fr 2fr; gap: 14px 12px; }
-.buttons, .status { grid-column: 1 / -1; }
+.buttons, .status, .custom, .resolution { grid-column: 1 / -1; }
 .buttons { display: flex; gap: 8px; }
 .status { margin: 0; color: var(--bad); }
 .status:empty { display: none; }
@@ -60,6 +60,12 @@ fieldset span { display: block; text-align: center; padding: 7px 4px; border: 1p
 fieldset label:first-of-type span { border-radius: 7px 0 0 7px; margin-left: 0; }
 fieldset label:last-of-type span { border-radius: 0 7px 7px 0; }
 fieldset input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
+.field { min-width: 0; }
+.field label { display: block; padding: 0 0 5px; font-weight: 600; font-size: 14px; }
+.field select, .field input { font: inherit; font-size: 14px; width: 100%; height: 36px; padding: 0 8px; border: 1px solid #8b8996; border-radius: 7px; background: #fff; color: var(--ink); }
+.custom { display: flex; gap: 8px; align-items: end; }
+.custom .field { flex: 1; }
+.custom button { height: 36px; white-space: nowrap; }
 button { font: inherit; font-size: 14px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink); cursor: pointer; }
 button:hover { border-color: var(--ink); }
 button.primary { background: var(--counter); border-color: var(--counter); font-weight: 600; }

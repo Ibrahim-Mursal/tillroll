@@ -36,8 +36,8 @@ function isWide(ch) {
 }
 
 export class Decoder {
-  constructor({ width = 576, encoding = null, state = { paper: 'ok', cover: 'closed' }, onReceipt, onReply, onEvent } = {}) {
-    this.paperWidth = width;
+  constructor({ width = 576, paper = { dots: width }, encoding = null, state = { paper: 'ok', cover: 'closed' }, onReceipt, onReply, onEvent } = {}) {
+    this.nextPaper = paper;
     this.encoding = encoding;
     this.state = state;
     this.onReceipt = onReceipt ?? (() => {});
@@ -47,8 +47,8 @@ export class Decoder {
     this.base = 0; // absolute offset of buf[0]
     this.asb = 0;
     this.textDecoder = encoding ? new TextDecoder(encoding) : null;
-    this.reset();
     this.startReceipt();
+    this.reset();
   }
 
   reset() {
@@ -65,6 +65,33 @@ export class Decoder {
   startReceipt() {
     this.items = [];
     this.commands = [];
+    this.loadPaper();
+  }
+
+  loadPaper() {
+    if (!this.nextPaper) return;
+    this.paper = this.nextPaper;
+    this.nextPaper = null;
+    this.paperWidth = this.paper.dots;
+    this.left = 0;
+    this.area = this.paperWidth;
+  }
+
+  // Blank labels before the first ink are not kept, so a stream of form feeds cannot pile up.
+  nextLabel() {
+    if (!this.paper.labelDots) return;
+    if (this.inked) this.add({ type: 'page' });
+    else this.items = [];
+  }
+
+  // A receipt already being printed finishes on the paper it started on.
+  setPaper(paper) {
+    this.nextPaper = paper;
+    if (!this.inked && !this.line.length && !this.buf.length) this.loadPaper();
+  }
+
+  get inked() {
+    return this.items.some((i) => i.type !== 'feed' && i.type !== 'page');
   }
 
   // --- input -------------------------------------------------------------
@@ -110,6 +137,9 @@ export class Decoder {
     if (this.line.length) this.newline();
     this.finish(null);
   }
+
+  // Changes when something new is on the paper.
+  get mark() { return `${this.items.length}/${this.line.length}/${this.x}`; }
 
   byte() {
     if (this.pos >= this.buf.length) throw NEED;
@@ -217,9 +247,8 @@ export class Decoder {
   }
 
   finish(cut) {
-    const inked = this.items.some((i) => i.type !== 'feed');
-    if (inked) {
-      this.onReceipt({ width: this.paperWidth, cut, items: this.items, commands: this.commands });
+    if (this.inked) {
+      this.onReceipt({ width: this.paperWidth, ...(this.paper.labelDots && { label: this.paper.labelDots, dpi: this.paper.dpi }), cut, items: this.items, commands: this.commands });
       this.startReceipt();
     } else if (cut) this.items = [];
   }
@@ -265,7 +294,7 @@ export class Decoder {
     switch (b) {
       case 0x09: return ['Tab', '', false, () => this.tab()];
       case 0x0a: return ['Line feed', '', false, () => this.newline()];
-      case 0x0c: return ['Form feed', '', false, () => { if (this.line.length) this.newline(); this.pageMode = false; }];
+      case 0x0c: return ['Form feed', '', false, () => { if (this.line.length) this.newline(); this.nextLabel(); this.pageMode = false; }];
       case 0x0d: return ['Carriage return', 'ignored'];
       case 0x10: return this.dle();
       case 0x18: return ['Cancel', '', false, () => { this.line = []; this.x = 0; }];
