@@ -106,7 +106,7 @@ function mediaFor(paper) {
   return { name, col };
 }
 
-export function createIppServer({ getSetup, getState, printBytes, name = 'tillroll' }) {
+export function createIppServer({ getSetup, getState, printBytes, onProblem = () => {}, name = 'tillroll' }) {
   const uuid = `urn:uuid:${randomUUID()}`;
   const started = Date.now();
   const pending = new Map();
@@ -160,12 +160,19 @@ export function createIppServer({ getSetup, getState, printBytes, name = 'tillro
 
   // Turns the pages into what the chosen printer's own driver would send, and prints that.
   // Anything else is a program sending printer commands straight through, so it prints as is.
-  function printDocument(data) {
+  // title: the document name the program sent, shown in the viewer's list.
+  function printDocument(data, title) {
     const { model, paper } = getSetup();
-    if (data.toString('latin1', 0, 4) !== 'RaS2') return printBytes(data);
-    const pages = decodePwg(data);
-    printBytes(paper.type === 'label' ? toPplb(pages, paper) : toEscpos(pages, { ...paper, cutter: model.cutter !== false }));
+    if (data.toString('latin1', 0, 4) !== 'RaS2') return printBytes(data, title);
+    try {
+      const pages = decodePwg(data);
+      printBytes(paper.type === 'label' ? toPplb(pages, paper) : toEscpos(pages, { ...paper, cutter: model.cutter !== false }), title);
+    } catch (e) {
+      onProblem(`${title ? `"${title}"` : 'A page'} could not be printed: ${e.message}.`);
+      throw e;
+    }
   }
+  const jobName = (req) => String(req.attrs['job-name']?.[0] ?? '').slice(0, 120) || null;
 
   function handle(req, uri, host) {
     const ok = [TAG.OPERATION, { 'attributes-charset': [TAG.CHARSET, 'utf-8'], 'attributes-natural-language': [TAG.LANG, 'en'] }];
@@ -178,26 +185,26 @@ export function createIppServer({ getSetup, getState, printBytes, name = 'tillro
       case OP.PRINT_JOB: {
         if (badFormat) return fail(STATUS.FORMAT, 'Send PWG Raster');
         const id = nextJob++;
-        printDocument(req.data);
+        printDocument(req.data, jobName(req));
         return response(STATUS.OK, req.id, [ok, [TAG.JOB, jobAttrs(id, uri)]]);
       }
       case OP.CREATE_JOB: {
         const id = nextJob++;
-        pending.set(id, []);
+        pending.set(id, { parts: [], title: jobName(req) });
         if (pending.size > 8) pending.delete(pending.keys().next().value);
         return response(STATUS.OK, req.id, [ok, [TAG.JOB, jobAttrs(id, uri, false)]]);
       }
       case OP.SEND_DOCUMENT: {
         const id = req.attrs['job-id']?.[0];
-        const parts = pending.get(id);
-        if (!parts) return fail(STATUS.NOT_FOUND, 'No such job');
+        const job = pending.get(id);
+        if (!job) return fail(STATUS.NOT_FOUND, 'No such job');
         if (badFormat) return fail(STATUS.FORMAT, 'Send PWG Raster');
-        parts.push(req.data);
+        job.parts.push(req.data);
         const last = req.attrs['last-document']?.[0] !== false;
         if (last) {
           pending.delete(id);
-          const data = Buffer.concat(parts);
-          if (data.length) printDocument(data);
+          const data = Buffer.concat(job.parts);
+          if (data.length) printDocument(data, job.title);
         }
         return response(STATUS.OK, req.id, [ok, [TAG.JOB, jobAttrs(id, uri, last)]]);
       }

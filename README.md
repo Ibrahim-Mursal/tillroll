@@ -19,6 +19,7 @@ Building anything that prints receipts means owning the printer, burning through
 - **Break it on purpose.** Run out of paper or open the cover, and tillroll answers status requests the way a printer would. Jobs wait until you fix it.
 - **Change the paper.** Receipt rolls or labels, in common sizes or your own, while it runs. Print too much for one label and it runs over the gap, as it would on a real roll.
 - **Catch drawer kicks.** The cash drawer slides open.
+- **Print from any program.** On Windows, tillroll adds itself as a printer, so a browser or Word can print to it in any language.
 - **Keep the result** as a PNG or plain text.
 
 ## Print something
@@ -69,7 +70,7 @@ Pick the brand and model you are building for at the top of the viewer. tillroll
 | Xprinter | XP-58IIH (58 mm, no cutter), XP-N160II: receipts |
 | Zebra | GC420d, GK420d, GX420d, ZD220d, LP 2844: EPL2 labels |
 
-`npx tillroll printers` lists them, and `--printer <id>` picks one from the command line. The specs come from each maker's sheets, and `npx tillroll printers` shows which. If your printer differs, use a generic one. Zebra printers also speak ZPL; tillroll only reads them in EPL2 mode. Star printers (StarPRNT) and ZPL or TSPL label printers are not emulated yet.
+`npx tillroll printers` lists them with the spec sheet each one comes from, and `--printer <id>` picks one from the command line. If your printer differs, use a generic one. Zebra printers also speak ZPL, but tillroll only reads them in EPL2 mode. Star printers (StarPRNT) and ZPL or TSPL label printers are not emulated yet.
 
 ## Use it as a Windows printer
 
@@ -81,10 +82,14 @@ npx tillroll install
 
 Windows asks for permission once, then has two new printers:
 
-| Printer | For |
+| Printer | Use it for |
 |---|---|
-| **tillroll** | Any program: browsers, Word, your web app's print button. The program draws each page and tillroll receives it as an image, so Kurdish, Arabic, Chinese, any font and any language print exactly as they look on screen. tillroll then prints that image the way the chosen printer's own driver would: as an ESC/POS raster on a receipt printer, or a PPLB graphic on a label printer. |
-| **tillroll raw** | Programs that send ESC/POS or PPLB commands themselves. It uses Windows' `Generic / Text Only` driver, which passes the bytes through untouched. Plain documents printed here lose every letter outside Western European text, as they would on a real printer with that driver; tillroll flags the `?` marks when that happens. |
+| **tillroll** | Any program: browsers, Word, your web app's print button |
+| **tillroll raw** | Programs that send ESC/POS or PPLB commands themselves |
+
+Programs draw each page they send to **tillroll**, and tillroll receives it as an image, so Kurdish, Arabic, Chinese and any font print as they look on screen. tillroll then prints the image the way the chosen printer's own driver would: as an ESC/POS raster on a receipt printer, or a PPLB graphic on a label printer.
+
+**tillroll raw** uses Windows' `Generic / Text Only` driver, which passes bytes through untouched. Documents printed to it lose every letter outside Western European text, as they would on a real printer with that driver, and tillroll flags the `?` marks when that happens.
 
 Keep tillroll running while you print; jobs wait in the Windows queue until it is. **Remove from Windows** or `npx tillroll uninstall` removes both. If tillroll runs on other ports than the printers were added with, the viewer offers **Fix it**.
 
@@ -110,7 +115,7 @@ By default only your own computer can reach tillroll. With `--host`, other devic
 
 ## Labels
 
-PPLB is the label language of Argox printers and follows EPL2. tillroll recognises it from the first lines of a job, so there is nothing to switch on. Load labels of your real size in the viewer, and set the resolution to match your printer. If a job is made for a different label, the command list says so.
+PPLB is the label language of Argox printers and follows EPL2. tillroll recognises it from the first lines of a job, so there is nothing to switch on. Choose your printer model and label size in the viewer. If a job is made for a different label, the command list says so.
 
 Supported: text in fonts 1 to 5, images (`GW`), lines, boxes and diagonals, rotation, inverse, QR, and CODE128, CODE39, ITF, CODABAR, EAN13, EAN8 and UPC-A barcodes. Wide bars are always three times the narrow ones. Not yet: stored forms and graphics, variables, counters, downloaded fonts and status replies.
 
@@ -131,9 +136,9 @@ This is the ESC/POS side.
 
 **Not there yet:** page mode layout, PDF417, UPC-E, CODE93, 90° rotation, images stored in printer memory, and Star's own command set. Unsupported barcodes show as a labelled box.
 
-**Arabic, Hebrew and other joined scripts** are drawn one character per cell with no shaping, as most printers do. If your text looks broken in tillroll, it will probably look broken on paper too: print it as an image.
+**Arabic, Hebrew and other joined scripts** are drawn one character per cell with no shaping, as most printers do. If your text looks broken in tillroll, it will probably look broken on paper too. Print it as an image instead; on Windows, printing to the **tillroll** printer does that for you.
 
-tillroll is an emulator. It catches most mistakes, but test on your real printer before you ship.
+tillroll is an emulator. It catches layout and command mistakes, but test on your real printer before you ship.
 
 ## Contributing
 
@@ -148,4 +153,4 @@ Found a receipt that prints wrong? Open an issue and attach the raw bytes, with 
 
 ## License
 
-See [LICENSE](LICENSE)
+See [LICENSE](LICENSE). Developed by [Owlava.com](https://owlava.com).

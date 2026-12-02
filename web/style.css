@@ -19,13 +19,14 @@ body {
 }
 
 .stage { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.run { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; padding-top: 32px; scrollbar-color: var(--counter-deep) transparent; }
+.run { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; padding-top: 32px; scrollbar-color: var(--counter-deep) transparent; scrollbar-gutter: stable both-edges; }
 .run::before { content: ""; flex: 1 0 0; }
 .hint { margin: 0 0 40px; font-size: 22px; text-align: center; padding: 0 20px; }
 .hint b { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
 
 .paper { flex: none; overflow: hidden; background: #fdfdfb; box-shadow: 0 0 22px rgb(80 50 0 / 0.28); max-width: calc(100% - 48px); }
 .paper canvas { display: block; width: 100%; }
+.paper { transition: margin-bottom 0.3s ease-out; }
 .paper.full { margin-bottom: 18px; }
 .paper.partial { margin-bottom: 8px; }
 
@@ -84,6 +85,9 @@ button.primary:hover { border-color: var(--ink); }
 :focus-visible, fieldset input:focus-visible + span { outline: 3px solid #2f6bff; outline-offset: 2px; }
 
 .empty { color: var(--soft); margin: 6px 0 0; }
+.credit { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; }
+.credit a { color: var(--ink); font-weight: 600; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.credit a:hover { text-decoration-color: currentColor; }
 .receipts { list-style: none; margin: 8px 0 0; padding: 0; max-height: 190px; overflow: auto; }
 .receipts button { width: 100%; display: flex; justify-content: space-between; gap: 12px; border: 0; border-radius: 6px; text-align: left; }
 .receipts button:hover { background: #f3f2f6; }
@@ -112,7 +116,16 @@ body.dropping .stage { box-shadow: inset 0 0 0 8px var(--ink); }
   .inspect { flex: none; }
   .table { flex: none; height: 320px; }
 }
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  button, .field select, .field input, .custom button { min-height: 44px; height: auto; }
+  fieldset span { min-height: 44px; display: grid; place-items: center; }
+  .simulate summary { padding: 10px 0; }
+  .receipts button { min-height: 44px; align-items: center; }
+  .filter { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  .filter input { width: 22px; height: 22px; margin: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .drawer { transition: none; }
+  .drawer, .paper { transition: none; }
   .leds i.error { animation: none; }
 }

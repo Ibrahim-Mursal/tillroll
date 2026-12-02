@@ -42,6 +42,11 @@ export function decodePwg(buf) {
           x += count;
         }
       }
+      // 8-bit gray, what Windows sends, is already one byte per pixel with 255 = white.
+      if (bitsPerPixel === 8 && !black) {
+        for (; repeat > 0 && y < height; repeat--, y++) gray.set(line.subarray(0, width), y * width);
+        continue;
+      }
       const row = new Uint8Array(width);
       for (let i = 0; i < width; i++) {
         if (bitsPerPixel === 1) row[i] = (line[i >> 3] >> (7 - (i & 7))) & 1 ? (black ? 0 : 255) : black ? 255 : 0;
@@ -59,9 +64,14 @@ export function decodePwg(buf) {
 // Fits a page to the paper: scaled to the printer's resolution, then cut or padded to its width.
 function fit(page, dots, dpi) {
   const k = page.dpi && page.dpi !== dpi ? dpi / page.dpi : 1;
+  if (k === 1 && page.width === dots) return page;
   const height = Math.max(1, Math.round(page.height * k));
   const out = new Uint8Array(dots * height).fill(255);
   const w = Math.min(dots, Math.round(page.width * k));
+  if (k === 1) {
+    for (let y = 0; y < height; y++) out.set(page.gray.subarray(y * page.width, y * page.width + w), y * dots);
+    return { width: dots, height, gray: out };
+  }
   for (let y = 0; y < height; y++) {
     const sy = Math.min(page.height - 1, Math.floor(y / k));
     for (let x = 0; x < w; x++) out[y * dots + x] = page.gray[sy * page.width + Math.min(page.width - 1, Math.floor(x / k))];
@@ -70,51 +80,59 @@ function fit(page, dots, dpi) {
 }
 
 // Floyd-Steinberg, as thermal printer drivers do. Returns rows of packed bits, 1 = black.
+// The error is kept in sixteenths, so it stays in integers. Most of a page is pure white
+// or black with no error to pass on, and those pixels skip the spreading entirely.
 function dither({ width, height, gray }) {
-  const err = Float32Array.from(gray);
+  const err = new Int32Array(width * height);
   const wb = Math.ceil(width / 8);
   const bits = new Uint8Array(wb * height);
   for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const last = y + 1 < height;
     for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      const old = err[i];
-      const ink = old < 128;
+      const i = row + x;
+      const old = gray[i] * 16 + err[i];
+      const ink = old < 2048;
       if (ink) bits[y * wb + (x >> 3)] |= 0x80 >> (x & 7);
-      const e = old - (ink ? 0 : 255);
-      if (x + 1 < width) err[i + 1] += (e * 7) / 16;
-      if (y + 1 < height) {
-        if (x > 0) err[i + width - 1] += (e * 3) / 16;
-        err[i + width] += (e * 5) / 16;
-        if (x + 1 < width) err[i + width + 1] += e / 16;
+      const e = ink ? old : old - 4080;
+      if (e === 0) continue;
+      if (x + 1 < width) err[i + 1] += (e * 7) >> 4;
+      if (last) {
+        if (x > 0) err[i + width - 1] += (e * 3) >> 4;
+        err[i + width] += (e * 5) >> 4;
+        if (x + 1 < width) err[i + width + 1] += e >> 4;
       }
     }
   }
   return { wb, height, bits };
 }
 
+// Rows down to the last one with ink. Searched from the bottom, where the blank paper is.
 const inkedRows = ({ wb, height, bits }) => {
-  let last = -1;
-  for (let y = 0; y < height; y++) if (bits.subarray(y * wb, (y + 1) * wb).some(Boolean)) last = y;
-  return last + 1;
+  for (let i = wb * height - 1; i >= 0; i--) if (bits[i]) return Math.floor(i / wb) + 1;
+  return 0;
 };
 
 // One receipt: the pages printed one after another, blank paper at the end left off.
 export function toEscpos(pages, { dots, dpi, cutter = true }) {
   const images = pages.map((p) => dither(fit(p, dots, dpi)));
   const wb = Math.ceil(dots / 8);
-  const rows = [];
-  images.forEach((img, i) => {
-    const keep = i === images.length - 1 ? inkedRows(img) : img.height;
-    for (let y = 0; y < keep; y++) rows.push(img.bits.subarray(y * img.wb, (y + 1) * img.wb));
-  });
-  const out = [Buffer.from([0x1b, 0x40])];
+  const all = images.length === 1 ? images[0].bits : Buffer.concat(images.map((img) => img.bits));
+  const rows = images.reduce((n, img, i) => n + (i === images.length - 1 ? inkedRows(img) : img.height), 0);
   // Bands of 128 rows, as printer drivers send them.
-  for (let y = 0; y < rows.length; y += 128) {
-    const band = rows.slice(y, y + 128);
-    out.push(Buffer.from([0x1d, 0x76, 0x30, 0, wb & 255, wb >> 8, band.length & 255, band.length >> 8]), ...band.map((r) => Buffer.from(r)));
+  const bands = Math.ceil(rows / 128);
+  const end = cutter ? [0x1b, 0x64, 3, 0x1d, 0x56, 0x42, 0] : [0x1b, 0x64, 4];
+  const out = Buffer.alloc(2 + bands * 8 + rows * wb + end.length);
+  out[0] = 0x1b; out[1] = 0x40;
+  let p = 2;
+  for (let y = 0; y < rows; y += 128) {
+    const n = Math.min(128, rows - y);
+    out.set([0x1d, 0x76, 0x30, 0, wb & 255, wb >> 8, n & 255, n >> 8], p);
+    out.set(all.subarray(y * wb, (y + n) * wb), p + 8);
+    p += 8 + n * wb;
   }
-  out.push(Buffer.from(cutter ? [0x1b, 0x64, 3, 0x1d, 0x56, 0x42, 0] : [0x1b, 0x64, 4]));
-  return Buffer.concat(out);
+  out.set(end, p);
+  return out;
 }
 
 // One label per page, the size of the loaded labels.

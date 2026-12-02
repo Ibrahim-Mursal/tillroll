@@ -39,6 +39,8 @@ const finishPaper = (paper, receipt) => {
   paper.style.height = '';
   if (receipt.cut) paper.classList.add(receipt.cut);
   $('run').scrollTop = $('run').scrollHeight;
+  // A long receipt keeps its end in view while the cut gap opens.
+  paper.addEventListener('transitionend', () => { $('run').scrollTop = $('run').scrollHeight; }, { once: true });
 };
 
 // Feeds the paper out row by row, like a print head would.
@@ -47,7 +49,8 @@ function feed(receipt) {
   if (calm.matches || document.hidden) return finishPaper(paper, receipt);
   const { height, stops, width: dots } = drawn;
   const perDot = paper.clientWidth / dots;
-  const total = Math.min(2600, 500 + height * 1.3);
+  const total = Math.min(1600, 350 + height * 0.8);
+  const last = stops.findLast((s) => s < height) ?? 0;
   const startedAt = performance.now();
   return new Promise((resolve) => {
     let done = false;
@@ -64,7 +67,8 @@ function feed(receipt) {
       if (done) return;
       const reached = ((now - startedAt) / total) * height;
       if (reached >= height) return finish();
-      const stop = stops.findLast((s) => s <= reached) ?? 0;
+      // Lines come out in steps; the blank paper fed after the last line comes out smoothly.
+      const stop = reached > last ? reached : stops.findLast((s) => s <= reached) ?? 0;
       paper.style.height = `${stop * perDot}px`;
       $('run').scrollTop = $('run').scrollHeight;
       requestAnimationFrame(frame);
@@ -89,6 +93,7 @@ async function drain() {
 // --- panel ---------------------------------------------------------------
 
 function title(receipt) {
+  if (receipt.title) return receipt.title;
   if (receipt.drawing) {
     const name = receipt.items.find((i) => i.type === 'text' && i.text.trim())?.text.trim() ?? 'Label';
     return receipt.copies > 1 ? `${name} (${receipt.copies} copies)` : name;
@@ -287,7 +292,7 @@ function showWindows(w) {
   status.querySelector('span').textContent = !w.printer
     ? 'Not added. Programs cannot see tillroll yet.'
     : moved
-      ? 'Added, but it needs updating to print every language and to match the ports tillroll is using. Press Fix it.'
+      ? 'Added, but set up for other ports or an older tillroll. Press Fix it.'
       : `Added. Print to "${w.name}" from any program. POS software that sends printer commands can use "${w.rawName}".`;
   if (w.note) status.querySelector('span').textContent += ` ${w.note}`;
   $('system-add').textContent = moved ? 'Fix it' : 'Add to Windows';
@@ -339,7 +344,9 @@ function connect() {
       $('system-remove').hidden = true;
       checkWindows();
     }
-    $('hint-address').textContent = `localhost:${hello.port}`;
+    // The port comes from tillroll itself, so it is right whatever --port was used.
+    const address = Object.assign(document.createElement('b'), { textContent: `localhost:${hello.port}` });
+    $('hint').replaceChildren('Send a receipt or label to ', address);
     receipts = hello.receipts;
     current = null;
     showState(hello.state);
@@ -369,10 +376,8 @@ const printFile = async (file) => { if (file) print(new Uint8Array(await file.ar
 $('test').onclick = () => print(testPage(model, stock));
 $('model').onchange = () => choosePrinter($('model').value);
 $('brand').onchange = () => choosePrinter(modelsOf($('brand').value)[0].id);
-$('open-file').onclick = () => $('file').click();
 $('system-add').onclick = () => changeWindows('add');
 $('system-remove').onclick = () => changeWindows('remove');
-$('file').onchange = async () => { await printFile($('file').files[0]); $('file').value = ''; };
 $('clear').onclick = () => (online ? post('api/clear') : clearAll());
 $('problems').onchange = listCommands;
 for (const input of document.querySelectorAll('.device input')) input.onchange = () => post('api/state', JSON.stringify({ [input.name]: input.value }));
@@ -405,11 +410,18 @@ $('save').onclick = () => renderReceipt(current, turns).canvas.toBlob((blob) => 
 });
 $('copy').onclick = async () => {
   const button = $('copy');
+  const text = receiptText(current);
   try {
-    await navigator.clipboard.writeText(receiptText(current));
+    await navigator.clipboard.writeText(text);
     button.textContent = 'Copied';
   } catch {
-    button.textContent = 'Copy failed';
+    // The clipboard API refuses when the page is not focused; the older way still works.
+    const area = Object.assign(document.createElement('textarea'), { value: text });
+    area.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(area);
+    area.select();
+    button.textContent = document.execCommand('copy') ? 'Copied' : 'Copy failed';
+    area.remove();
   }
   setTimeout(() => { button.textContent = 'Copy text'; }, 1500);
 };

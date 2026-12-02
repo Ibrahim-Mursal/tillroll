@@ -195,7 +195,7 @@ export class Decoder {
       mine.detail = 'lost letters: the program or driver sent "?" in place of letters it could not encode';
       if (!this.warnedQuestions) {
         this.warnedQuestions = true;
-        this.onEvent({ type: 'note', text: 'The letters arrived as "?" marks, so they were lost before reaching tillroll, not drawn wrong here. Plain-text drivers such as Generic / Text Only ("tillroll raw" on Windows) cannot send Kurdish, Arabic or other non-Western text. Print to the "tillroll" printer instead: it receives the page as an image.' });
+        this.onEvent({ type: 'note', text: 'The letters arrived as "?" marks, so the program or its driver lost them before sending. Plain-text drivers such as Generic / Text Only ("tillroll raw" on Windows) cannot send Kurdish, Arabic or other non-Western text. Print to the "tillroll" printer instead, which receives the page as an image.' });
       }
     }
 

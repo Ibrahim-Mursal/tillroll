@@ -37,7 +37,8 @@ export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, hos
     for (const v of viewers) v.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 
-  function createJob(reply = () => {}) {
+  // title: the document name a program gave the job, when it sent one.
+  function createJob(reply = () => {}, title = null) {
     let held = [];
     let heldBytes = 0;
     let ended = false;
@@ -48,7 +49,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, hos
       onReply: reply,
       onEvent: (e) => send('printer', e),
       onReceipt: (r) => {
-        const receipt = { id: randomUUID(), time: Date.now(), ...r };
+        const receipt = { id: randomUUID(), time: Date.now(), ...r, ...(title && { title }) };
         receipts.push(receipt);
         if (receipts.length > keep) receipts.shift();
         send('receipt', receipt);
@@ -157,9 +158,21 @@ export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, hos
 
   // The Windows printer. Only one change at a time: each one waits on a permission prompt.
   let windowsBusy = false;
+  // Asking Windows takes a few seconds, so the answer is kept and refreshed in the background.
+  let windowsKnown = null;
+  let windowsAsked = 0;
+  function windowsPrinters(fresh = false) {
+    const stale = Date.now() - windowsAsked > 30000;
+    if (fresh || !windowsKnown || stale) {
+      const asking = windows.installed();
+      asking.then(() => { windowsKnown = asking; windowsAsked = Date.now(); }, () => {});
+      if (fresh || !windowsKnown) { windowsKnown = asking; windowsAsked = Date.now(); }
+    }
+    return windowsKnown;
+  }
   async function windowsStatus(note = null) {
     if (!windows) return { supported: false };
-    return { supported: true, printer: await windows.installed(), port: app.port, ippPort: app.ippPort, name: windows.NAME, rawName: windows.RAW_NAME, note };
+    return { supported: true, printer: await windowsPrinters(), port: app.port, ippPort: app.ippPort, name: windows.NAME, rawName: windows.RAW_NAME, note };
   }
   async function changeWindows(action) {
     if (!windows) throw new Error('Adding a system printer only works on Windows');
@@ -168,6 +181,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, hos
     windowsBusy = true;
     try {
       const note = action === 'add' ? await windows.addPrinter({ port: app.port, ippPort: app.ippPort }) : await windows.removePrinter();
+      windowsPrinters(true);
       return windowsStatus(note ?? null);
     } finally {
       windowsBusy = false;
@@ -235,7 +249,8 @@ export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, hos
   const ipp = createIppServer({
     getSetup: () => ({ model, paper }),
     getState: () => state,
-    printBytes: (bytes) => { const job = createJob(); job.push(bytes); job.end(); },
+    printBytes: (bytes, title) => { const job = createJob(undefined, title); job.push(bytes); job.end(); },
+    onProblem: (text) => send('printer', { type: 'note', text }),
   });
 
   const ui = http.createServer((req, res) => {
@@ -245,6 +260,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, hos
   const app = {
     state, receipts, setState, setPaper, setPrinter, get model() { return model; }, get paper() { return paper; }, port, uiPort, ippPort,
     async listen() {
+      if (windows) windowsPrinters().catch(() => {});
       app.port = await listen(printer, port, host);
       try {
         app.uiPort = await listen(ui, uiPort, '127.0.0.1');

@@ -12,7 +12,7 @@
 <body>
   <main class="stage" aria-label="Printer">
     <div class="run" id="run" tabindex="0">
-      <p class="hint" id="hint">Send a receipt or label to <b id="hint-address">localhost:9100</b></p>
+      <p class="hint" id="hint">Connecting to tillroll…</p>
       <div class="paper" id="paper" hidden></div>
     </div>
     <div class="printer">
@@ -57,8 +57,6 @@
       </form>
       <div class="buttons">
         <button id="test" class="primary">Print test page</button>
-        <button id="open-file">Open a file</button>
-        <input type="file" id="file" hidden>
         <button id="clear">Clear</button>
       </div>
       <p class="status" id="status" role="status"></p>
@@ -111,6 +109,8 @@
         </table>
       </div>
     </section>
+
+    <footer class="credit">Developed by <a href="https://owlava.com" target="_blank" rel="noopener">Owlava.com</a></footer>
   </aside>
 </body>
 </html>

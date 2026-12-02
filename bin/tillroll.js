@@ -73,7 +73,7 @@ if (commands.length > 1 || (command && !['install', 'uninstall', 'printers'].inc
 
 ${HELP}`);
 if (command === 'printers') {
-  for (const m of MODELS) console.log(`  ${m.id.padEnd(20)} ${`${m.brand} ${m.name}`.padEnd(24)} ${describe(m)}`);
+  for (const m of MODELS) console.log(`  ${m.id.padEnd(20)} ${`${m.brand} ${m.name}`.padEnd(24)} ${describe(m)}\n  ${''.padEnd(45)} ${m.source}`);
   process.exit(0);
 }
 if (command) {

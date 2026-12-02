@@ -94,3 +94,22 @@ test('the IPP port refuses anything a web page could send', async (t) => {
   assert.equal((await post(app.ippPort, 'x', 'text/plain')).status, 415);
   assert.equal((await post(app.ippPort, Buffer.from([1]))).status, 400);
 });
+
+test('the document name a program sends becomes the print title, and a broken page is reported', async (t) => {
+  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, idleMs: 50 });
+  await app.listen();
+  t.after(() => app.close());
+  await post(app.ippPort, ippRequest(0x02, [[0x42, 'job-name', 'Owlava Pharmacy']], pwgPage({ width: 576 })));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(app.receipts.at(-1).title, 'Owlava Pharmacy');
+
+  const notes = [];
+  const events = http.get({ port: app.uiPort, host: '127.0.0.1', path: '/api/events' }, (res) => res.on('data', (d) => notes.push(String(d))));
+  t.after(() => events.destroy());
+  await new Promise((r) => setTimeout(r, 100));
+  const broken = pwgPage({ width: 576 }).subarray(0, 1820);
+  const answer = parseRequest((await post(app.ippPort, ippRequest(0x02, [[0x42, 'job-name', 'Bad page']], broken))).body);
+  assert.notEqual(answer.op, 0);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match(notes.join(''), /"Bad page\\" could not be printed: The page ends early/);
+});
