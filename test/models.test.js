@@ -65,3 +65,14 @@ test('settings survive a round trip, and junk is ignored', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('runs of question marks from a driver that lost the letters are flagged', async () => {
+  const { Printer } = await import('../web/core/printer.js');
+  const notes = [];
+  const receipts = [];
+  const p = new Printer({ onEvent: (e) => notes.push(e), onReceipt: (r) => receipts.push(r) });
+  p.push(new TextEncoder().encode('????? ??????\r\nWhat? Ok\r\n'));
+  p.end();
+  assert.equal(notes.filter((n) => n.type === 'note').length, 1);
+  assert.equal(receipts[0].commands.filter((c) => c.unknown).length, 1);
+});

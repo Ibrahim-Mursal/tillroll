@@ -11,3 +11,4 @@
 | 2026-12-02 | PPLB labels, detected from the first lines of each job | Real apps and drivers announce themselves there, so nobody has to choose; `--language` overrides it |
 | 2026-12-02 | A short list of printer models with checked specs, not every model | A wrong dot count would make the emulation lie; printers tillroll cannot speak to (Star, ZPL, TSPL) are left out |
 | 2026-12-02 | Each printer's paper is saved in the user's settings folder | Switching printers should not mean setting the paper up again |
+| 2026-12-02 | Windows gets an IPP printer for pages alongside the raw one | `Generic / Text Only` turns Kurdish and Arabic into `?`. Windows' built-in IPP driver sends finished page images instead, with no driver to ship; it cannot pass raw bytes, so the raw printer stays for POS software |

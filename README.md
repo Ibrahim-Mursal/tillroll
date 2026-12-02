@@ -73,13 +73,22 @@ Pick the brand and model you are building for at the top of the viewer. tillroll
 
 ## Use it as a Windows printer
 
+Press **Add to Windows** in the viewer, or run:
+
 ```
 npx tillroll install
 ```
 
-This adds a printer called **tillroll** to Windows, so programs that print through a Windows printer can choose it. Windows asks for permission once. Keep tillroll running while you print; jobs wait in the Windows queue until it is. `npx tillroll uninstall` removes it.
+Windows asks for permission once, then has two new printers:
 
-It uses the built-in `Generic / Text Only` driver, which passes raw ESC/POS through untouched. Ordinary documents come out as plain text. To use a driver you already have, add `--driver "Driver name"`; tillroll can only draw what that driver sends if it sends ESC/POS.
+| Printer | For |
+|---|---|
+| **tillroll** | Any program: browsers, Word, your web app's print button. The program draws each page and tillroll receives it as an image, so Kurdish, Arabic, Chinese, any font and any language print exactly as they look on screen. tillroll then prints that image the way the chosen printer's own driver would: as an ESC/POS raster on a receipt printer, or a PPLB graphic on a label printer. |
+| **tillroll raw** | Programs that send ESC/POS or PPLB commands themselves. It uses Windows' `Generic / Text Only` driver, which passes the bytes through untouched. Plain documents printed here lose every letter outside Western European text, as they would on a real printer with that driver; tillroll flags the `?` marks when that happens. |
+
+Keep tillroll running while you print; jobs wait in the Windows queue until it is. **Remove from Windows** or `npx tillroll uninstall` removes both. If tillroll runs on other ports than the printers were added with, the viewer offers **Fix it**.
+
+The **tillroll** printer is an IPP printer at `ipp://localhost:9631/ipp/print`, using the IPP Class Driver built into Windows 10 and 11. macOS and Linux can add the same address as an IPP Everywhere printer.
 
 ## Options
 
@@ -90,6 +99,7 @@ It uses the built-in `Generic / Text Only` driver, which passes raw ESC/POS thro
 | `--label 50x30` | Labels of this size in mm, for this run only |
 | `--port 9200` | Printer port (default 9100) |
 | `--ui-port 9201` | Viewer port (default 9101) |
+| `--ipp-port 9632` | Port of the printer that takes page images (default 9631) |
 | `--dpi 300` | Resolution of a generic label printer, 203 or 300 |
 | `--language pplb` | Use `escpos` or `pplb` for every job, instead of what the printer speaks |
 | `--encoding utf-8` | Decode text as `utf-8`, `gb18030`, `shift_jis`, `big5` or `euc-kr` |

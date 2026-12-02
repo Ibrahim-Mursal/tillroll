@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 async function start(t, options = {}) {
-  const app = createTillroll({ port: 0, uiPort: 0, idleMs: 150, ...options });
+  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, idleMs: 150, ...options });
   await app.listen();
   t.after(() => app.close());
   return app;
@@ -216,4 +216,46 @@ test('a port already in use is reported clearly', async (t) => {
   const app = await start(t);
   const second = createTillroll({ port: app.port, uiPort: 0 });
   await assert.rejects(second.listen(), /already in use/);
+});
+
+function fakeWindows() {
+  const w = {
+    NAME: 'tillroll', RAW_NAME: 'tillroll raw', printer: null, calls: [],
+    async installed() { return w.printer; },
+    async addPrinter({ port, ippPort }) { w.calls.push(['add', port, ippPort]); await new Promise((r) => setTimeout(r, 50)); w.printer = { raw: { port, driver: 'Generic / Text Only' }, ipp: { port: ippPort } }; return null; },
+    async removePrinter() { w.calls.push(['remove']); w.printer = null; },
+  };
+  return w;
+}
+const windowsPost = (app, action, headers = { 'x-tillroll': '1' }) => request(app, { method: 'POST', path: '/api/windows', headers, body: JSON.stringify({ action }) });
+
+test('the viewer adds and removes the Windows printer on the port tillroll is using', async (t) => {
+  const windows = fakeWindows();
+  const app = await start(t, { windows });
+  assert.deepEqual(JSON.parse((await request(app, { path: '/api/windows' })).text), { supported: true, printer: null, port: app.port, ippPort: app.ippPort, name: 'tillroll', rawName: 'tillroll raw', note: null });
+
+  const added = JSON.parse((await windowsPost(app, 'add')).text);
+  assert.deepEqual(added.printer, { raw: { port: app.port, driver: 'Generic / Text Only' }, ipp: { port: app.ippPort } });
+  assert.deepEqual(windows.calls, [['add', app.port, app.ippPort]]);
+
+  const removed = await windowsPost(app, 'remove');
+  assert.equal(JSON.parse(removed.text).printer, null);
+
+  assert.equal((await windowsPost(app, 'format-disk')).status, 400);
+  assert.equal((await windowsPost(app, 'add', {})).status, 403);
+  assert.equal(windows.calls.length, 2);
+});
+
+test('only one Windows change runs at a time', async (t) => {
+  const windows = fakeWindows();
+  const app = await start(t, { windows });
+  const [a, b] = await Promise.all([windowsPost(app, 'add'), windowsPost(app, 'add')]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 400]);
+  assert.equal(windows.calls.length, 1);
+});
+
+test('without Windows the printer section says so', async (t) => {
+  const app = await start(t);
+  assert.deepEqual(JSON.parse((await request(app, { path: '/api/windows' })).text), { supported: false });
+  assert.equal((await windowsPost(app, 'add')).status, 400);
 });

@@ -276,6 +276,49 @@ function print(bytes) {
   if (!noted) $('status').textContent = receipts.length === before ? 'Those bytes print nothing.' : '';
 }
 
+// --- the Windows printer ------------------------------------------------------
+
+function showWindows(w) {
+  $('system').hidden = !w.supported;
+  if (!w.supported) return;
+  const status = $('system-status');
+  const moved = w.printer && (w.printer.raw?.port !== w.port || w.printer.ipp?.port !== w.ippPort);
+  status.className = `system-status ${moved ? 'warn' : w.printer ? 'on' : ''}`;
+  status.querySelector('span').textContent = !w.printer
+    ? 'Not added. Programs cannot see tillroll yet.'
+    : moved
+      ? 'Added, but it needs updating to print every language and to match the ports tillroll is using. Press Fix it.'
+      : `Added. Print to "${w.name}" from any program. POS software that sends printer commands can use "${w.rawName}".`;
+  if (w.note) status.querySelector('span').textContent += ` ${w.note}`;
+  $('system-add').textContent = moved ? 'Fix it' : 'Add to Windows';
+  $('system-add').hidden = Boolean(w.printer) && !moved;
+  $('system-remove').hidden = !w.printer;
+}
+
+async function checkWindows() {
+  try {
+    const res = await fetch('api/windows');
+    if (res.ok) showWindows(await res.json());
+  } catch {}
+}
+
+async function changeWindows(action) {
+  const buttons = [$('system-add'), $('system-remove')];
+  buttons.forEach((b) => { b.disabled = true; });
+  $('system-status').className = 'system-status';
+  $('system-status').querySelector('span').textContent = 'Waiting for Windows. Press Yes on the permission window.';
+  try {
+    const res = await fetch('api/windows', { method: 'POST', headers: { 'x-tillroll': '1' }, body: JSON.stringify({ action }) });
+    if (!res.ok) throw new Error(await res.text());
+    showWindows(await res.json());
+  } catch (e) {
+    await checkWindows();
+    $('system-status').querySelector('span').textContent = `That did not work: ${e.message}.`;
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
 function demoMode() {
   $('address').textContent = 'Running in your browser. Drop a print file here, or use npx tillroll for a live printer.';
   $('hint').textContent = 'Print a test page, or drop a print file here';
@@ -289,6 +332,13 @@ function connect() {
     online = true;
     port = hello.port;
     showSetup(hello.printer, hello.paper);
+    if (hello.windows) {
+      $('system').hidden = false;
+      $('system-status').querySelector('span').textContent = 'Checking Windows…';
+      $('system-add').hidden = true;
+      $('system-remove').hidden = true;
+      checkWindows();
+    }
     $('hint-address').textContent = `localhost:${hello.port}`;
     receipts = hello.receipts;
     current = null;
@@ -320,6 +370,8 @@ $('test').onclick = () => print(testPage(model, stock));
 $('model').onchange = () => choosePrinter($('model').value);
 $('brand').onchange = () => choosePrinter(modelsOf($('brand').value)[0].id);
 $('open-file').onclick = () => $('file').click();
+$('system-add').onclick = () => changeWindows('add');
+$('system-remove').onclick = () => changeWindows('remove');
 $('file').onchange = async () => { await printFile($('file').files[0]); $('file').value = ''; };
 $('clear').onclick = () => (online ? post('api/clear') : clearAll());
 $('problems').onchange = listCommands;

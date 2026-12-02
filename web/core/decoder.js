@@ -186,6 +186,18 @@ export class Decoder {
     const entry = this.commands.at(-1);
     const mine = entry?.name === 'Text' && entry.offset + entry.length === at + 1 ? entry : null;
     if (mine && mine.length > 1) mine.hex = mine.length <= 16 ? `${mine.hex} ${hex(b)}` : mine.length === 17 ? `${mine.hex} …` : mine.hex;
+    // Runs of real "?" bytes, even one per line, mean the sender could not encode its
+    // letters. Windows' Generic / Text Only driver does this to Kurdish, Arabic, Chinese and more.
+    if (b === 0x3f) this.questions = (this.questions ?? 0) + 1;
+    else if (b !== 0x20) this.questions = 0;
+    if (this.questions === 4 && mine) {
+      mine.unknown = true;
+      mine.detail = 'lost letters: the program or driver sent "?" in place of letters it could not encode';
+      if (!this.warnedQuestions) {
+        this.warnedQuestions = true;
+        this.onEvent({ type: 'note', text: 'The letters arrived as "?" marks, so they were lost before reaching tillroll, not drawn wrong here. Plain-text drivers such as Generic / Text Only ("tillroll raw" on Windows) cannot send Kurdish, Arabic or other non-Western text. Print to the "tillroll" printer instead: it receives the page as an image.' });
+      }
+    }
 
     let out;
     if (this.textDecoder) out = this.textDecoder.decode(Uint8Array.of(b), { stream: true });

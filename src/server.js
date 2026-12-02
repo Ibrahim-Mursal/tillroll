@@ -8,6 +8,7 @@ import { Printer } from '../web/core/printer.js';
 import { makePaper } from '../web/core/paper.js';
 import { DEFAULT_MODEL, defaultPaper, findModel } from '../web/core/models.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { createIppServer } from './ipp.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -21,7 +22,7 @@ function listen(server, port, host) {
   });
 }
 
-export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1', printer: printerId = null, paper: paperOverride = null, language: languageOverride = null, settingsFile = null, encoding = null, keep = 50, idleMs = 2000 } = {}) {
+export function createTillroll({ port = 9100, uiPort = 9101, ippPort = 9631, host = '127.0.0.1', printer: printerId = null, paper: paperOverride = null, language: languageOverride = null, settingsFile = null, encoding = null, keep = 50, idleMs = 2000, windows = null } = {}) {
   const state = { paper: 'ok', cover: 'closed' };
   const receipts = [];
   const jobs = new Set();
@@ -154,6 +155,25 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     send('setup', setup());
   }
 
+  // The Windows printer. Only one change at a time: each one waits on a permission prompt.
+  let windowsBusy = false;
+  async function windowsStatus(note = null) {
+    if (!windows) return { supported: false };
+    return { supported: true, printer: await windows.installed(), port: app.port, ippPort: app.ippPort, name: windows.NAME, rawName: windows.RAW_NAME, note };
+  }
+  async function changeWindows(action) {
+    if (!windows) throw new Error('Adding a system printer only works on Windows');
+    if (action !== 'add' && action !== 'remove') throw new Error('Unknown action');
+    if (windowsBusy) throw new Error('Windows is still busy with the last change');
+    windowsBusy = true;
+    try {
+      const note = action === 'add' ? await windows.addPrinter({ port: app.port, ippPort: app.ippPort }) : await windows.removePrinter();
+      return windowsStatus(note ?? null);
+    } finally {
+      windowsBusy = false;
+    }
+  }
+
   async function readBody(req) {
     const parts = [];
     let size = 0;
@@ -187,6 +207,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
         else if (pathname === '/api/printer') setPrinter(JSON.parse(await readBody(req))?.id);
         else if (pathname === '/api/print') { const job = createJob(); job.push(await readBody(req)); job.end(); }
         else if (pathname === '/api/clear') { receipts.length = 0; send('clear', {}); }
+        else if (pathname === '/api/windows') return reply(200, JSON.stringify(await changeWindows(JSON.parse(await readBody(req))?.action)), 'application/json');
         else return reply(404, 'Not found');
       } catch (e) {
         return reply(400, e.message);
@@ -194,9 +215,10 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
       return reply(204);
     }
     if (req.method !== 'GET') return reply(405, 'Method not allowed');
+    if (pathname === '/api/windows') return reply(200, JSON.stringify(await windowsStatus()), 'application/json');
     if (pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, ...setup(), state, receipts })}\n\n`);
+      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, ...setup(), state, receipts, windows: Boolean(windows) })}\n\n`);
       viewers.add(res);
       res.on('close', () => viewers.delete(res));
       return;
@@ -209,18 +231,27 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     reply(200, body, type);
   }
 
+  // Page images from Windows, macOS or phones, printed as the chosen printer's driver would.
+  const ipp = createIppServer({
+    getSetup: () => ({ model, paper }),
+    getState: () => state,
+    printBytes: (bytes) => { const job = createJob(); job.push(bytes); job.end(); },
+  });
+
   const ui = http.createServer((req, res) => {
     handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
   });
 
   const app = {
-    state, receipts, setState, setPaper, setPrinter, get model() { return model; }, get paper() { return paper; }, port, uiPort,
+    state, receipts, setState, setPaper, setPrinter, get model() { return model; }, get paper() { return paper; }, port, uiPort, ippPort,
     async listen() {
       app.port = await listen(printer, port, host);
       try {
         app.uiPort = await listen(ui, uiPort, '127.0.0.1');
+        app.ippPort = await listen(ipp, ippPort, host);
       } catch (e) {
         printer.close();
+        ui.close();
         throw e;
       }
     },
@@ -230,6 +261,8 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
       printer.close();
       ui.close();
       ui.closeAllConnections();
+      ipp.close();
+      ipp.closeAllConnections();
     },
   };
   return app;
