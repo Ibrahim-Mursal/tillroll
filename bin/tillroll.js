@@ -21,10 +21,11 @@ Usage: npx tillroll [options]
   --port <n>        printer port (default 9100)
   --ui-port <n>     viewer port (default 9101)
   --ipp-port <n>    network printer port that takes page images (default 9631)
+  --web-port <n>    port for web POS apps using Epson ePOS-Print or Star WebPRNT (default 9632)
   --width <mm>      load receipt paper of this width for this run
   --label <WxH>     load labels of this size in mm for this run, such as 50x30
   --dpi <n>         resolution of a generic label printer, 203 or 300
-  --language <name> auto, escpos or pplb (default: what the printer speaks)
+  --language <name> auto, escpos, pplb or star (default: what the printer speaks)
   --host <address>  accept print jobs from other devices, e.g. 0.0.0.0
   --encoding <name> decode text as utf-8, gb18030, shift_jis, big5 or euc-kr
   --no-open         do not open the viewer in a browser
@@ -43,6 +44,7 @@ try {
       port: { type: 'string', default: '9100' },
       'ui-port': { type: 'string', default: '9101' },
       'ipp-port': { type: 'string', default: '9631' },
+      'web-port': { type: 'string', default: '9632' },
       printer: { type: 'string' },
       width: { type: 'string' },
       label: { type: 'string' },
@@ -85,7 +87,7 @@ if (command) {
       // Windows asks the printer what it can do while adding it, so something must answer.
       // If the port is taken, tillroll is already running and answers itself.
       const ippPort = portNumber('ipp-port');
-      const helper = createTillroll({ port: 0, uiPort: 0, ippPort, settingsFile: settingsPath() });
+      const helper = createTillroll({ port: 0, uiPort: 0, ippPort, webPort: 0, settingsFile: settingsPath() });
       const answering = await helper.listen().then(() => true, () => false);
       try {
         const note = await addPrinter({ port: portNumber('port'), ippPort, driver: o.driver });
@@ -128,7 +130,7 @@ if (o.encoding) {
   try { new TextDecoder(o.encoding); } catch { fail(`unknown encoding "${o.encoding}"`); }
 }
 
-const app = createTillroll({ port: portNumber('port'), uiPort: portNumber('ui-port'), ippPort: portNumber('ipp-port'), host: o.host, printer: model?.id, paper, language: o.language, settingsFile: file, encoding: o.encoding, windows: process.platform === 'win32' ? windows : null });
+const app = createTillroll({ port: portNumber('port'), uiPort: portNumber('ui-port'), ippPort: portNumber('ipp-port'), webPort: portNumber('web-port'), host: o.host, printer: model?.id, paper, language: o.language, settingsFile: file, encoding: o.encoding, windows: process.platform === 'win32' ? windows : null });
 try {
   await app.listen();
 } catch (e) {
@@ -136,7 +138,8 @@ try {
 }
 
 const url = `http://localhost:${app.uiPort}`;
-console.log(`\n  Printing as  ${app.model.brand} ${app.model.name}\n  Printer  ${o.host === '127.0.0.1' ? 'localhost' : o.host}:${app.port}\n  Pages    ipp://localhost:${app.ippPort}/ipp/print\n  Viewer   ${url}\n\n  Press Ctrl+C to stop.\n`);
+const web = app.webPort ? `http://localhost:${app.webPort} (Epson ePOS-Print, Star WebPRNT)` : `off: ${app.webError}. Choose another with --web-port`;
+console.log(`\n  Printing as  ${app.model.brand} ${app.model.name}\n  Printer  ${o.host === '127.0.0.1' ? 'localhost' : o.host}:${app.port}\n  Pages    ipp://localhost:${app.ippPort}/ipp/print\n  Web      ${web}\n  Viewer   ${url}\n\n  Press Ctrl+C to stop.\n`);
 
 if (!o['no-open'] && process.stdout.isTTY && !process.env.CI) {
   const [cmd, args] = { win32: ['cmd', ['/c', 'start', '', url]], darwin: ['open', [url]] }[process.platform] ?? ['xdg-open', [url]];

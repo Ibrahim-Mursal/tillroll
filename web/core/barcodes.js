@@ -75,7 +75,66 @@ function code128(data) {
   return { bars: codes.map((c) => fromWidths(C128[c])).join(''), text };
 }
 
+// UPC-E: six digits that stand for a UPC-A number with its zeros left out.
+const UPC_E_PARITY = ['EEEOOO', 'EEOEOO', 'EEOOEO', 'EEOOOE', 'EOEEOO', 'EOOEEO', 'EOOOEE', 'EOEOEO', 'EOEOOE', 'EOOEOE'];
+function expandUpcE(system, six) {
+  const [a, b, c, d, e, f] = six;
+  if (f <= '2') return `${system}${a}${b}${f}0000${c}${d}${e}`;
+  if (f === '3') return `${system}${a}${b}${c}00000${d}${e}`;
+  if (f === '4') return `${system}${a}${b}${c}${d}00000${e}`;
+  return `${system}${a}${b}${c}${d}${e}0000${f}`;
+}
+function upcE(data) {
+  if (!/^\d{6,8}$/.test(data)) return null;
+  const system = data.length === 6 ? '0' : data[0];
+  if (system !== '0' && system !== '1') return null;
+  const six = data.length === 6 ? data : data.slice(1, 7);
+  const check = checkDigit(expandUpcE(system, six));
+  if (data.length === 8 && data[7] !== check) return null;
+  // Odd and even parity swap places for number system 1.
+  const odd = (i) => (UPC_E_PARITY[check][i] === 'O') === (system === '0');
+  return { bars: `101${[...six].map((c, i) => (odd(i) ? EAN_L[c] : G(c))).join('')}010101`, text: system + six + check };
+}
+
+// CODE93, with full ASCII through its four shift characters.
+const C93 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%';
+const C93_WIDTHS = '131112 111213 111312 111411 121113 121212 121311 111114 131211 141111 211113 211212 211311 221112 221211 231111 112113 112212 112311 122112 132111 111123 111222 111321 121122 131121 212112 212211 211122 211221 221121 222111 112122 112221 122121 123111 121131 311112 311211 321111 112131 113121 211131 121221 312111 311121 122211'.split(' ');
+const [DOLLAR, PERCENT, SLASH, PLUS] = [43, 44, 45, 46];
+function code93Values(ch) {
+  const n = ch.charCodeAt(0);
+  const direct = C93.indexOf(ch);
+  if (direct >= 0) return [direct];
+  const letter = (code) => C93.indexOf(String.fromCharCode(code));
+  if (n >= 97 && n <= 122) return [PLUS, letter(n - 32)];
+  if (n === 0) return [PERCENT, letter(85)];
+  if (n >= 1 && n <= 26) return [DOLLAR, letter(64 + n)];
+  if (n >= 27 && n <= 31) return [PERCENT, letter(65 + n - 27)];
+  if (n >= 33 && n <= 58) return [SLASH, letter(65 + n - 33)];
+  if (n >= 59 && n <= 63) return [PERCENT, letter(70 + n - 59)];
+  if (n === 64) return [PERCENT, letter(86)];
+  if (n >= 91 && n <= 95) return [PERCENT, letter(75 + n - 91)];
+  if (n === 96) return [PERCENT, letter(87)];
+  if (n >= 123 && n <= 127) return [PERCENT, letter(80 + n - 123)];
+  return null;
+}
+function code93(data) {
+  if (!data) return null;
+  const values = [];
+  for (const ch of data) {
+    const v = code93Values(ch);
+    if (!v) return null;
+    values.push(...v);
+  }
+  // Two check characters, C and K, weighted from the right in cycles of 20 and 15.
+  const check = (list, cycle) => list.reduce((t, v, i) => t + v * (((list.length - 1 - i) % cycle) + 1), 0) % 47;
+  values.push(check(values, 20));
+  values.push(check(values, 15));
+  return { bars: [fromWidths('111141'), ...values.map((v) => fromWidths(C93_WIDTHS[v])), fromWidths('111141'), '1'].join(''), text: data };
+}
+
 const ENCODERS = {
+  'UPC-E': upcE,
+  CODE93: code93,
   EAN13: ean13,
   'UPC-A': (data) => {
     const d = eanDigits(data, 12);

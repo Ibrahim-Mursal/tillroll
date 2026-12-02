@@ -77,7 +77,7 @@ test('N clears the label, P keeps it', () => {
 });
 
 test('problems are reported, not thrown', () => {
-  const { problems } = run(bytes('N\nq400\nA1,1\nA1,1,0,Z,1,1,N,"x"\nA1,1,0,3,1,1,N,V00\nB1,1,0,9,2,2,50,N,"x"\nWHAT\nGW0,0,9999,9999,\nGW0,0,-1,2,\nGW0,0,1,40000,' + 'x'.repeat(40000) + '\nP1\n'));
+  const { problems } = run(bytes('N\nq400\nA1,1\nA1,1,0,Z,1,1,N,"x"\nA1,1,0,3,1,1,N,V00\nB1,1,0,Z9,2,2,50,N,"x"\nWHAT\nGW0,0,9999,9999,\nGW0,0,-1,2,\nGW0,0,1,40000,' + 'x'.repeat(40000) + '\nP1\n'));
   assert.ok(problems.length === 8);
   assert.equal(run(bytes('N\nq400\nGW0,0,10,10,abc')).receipts.length, 0);
 });

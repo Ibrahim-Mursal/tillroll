@@ -58,6 +58,7 @@ export class Decoder {
       sx: 1, sy: 1, spacing: 30, charSpace: 0, left: 0, area: this.paperWidth,
       codePage: 0, intl: 0, tabs: null, bcHeight: 162, bcWidth: 3, hri: 0,
       qrSize: 3, qrEc: 'L', qrData: '', symData: '', graphic: null, downloaded: null, pageMode: false,
+      pdf: { columns: 0, rows: 0, module: 3, rowHeight: 3, level: null, data: '' }, rotate: false, page: null,
     });
     this.line = [];
     this.x = 0;
@@ -207,6 +208,11 @@ export class Decoder {
     } else out = (CODE_PAGES[this.codePage] ?? CODE_PAGES[0])[1][b - 128];
     for (const ch of out) this.glyph(ch);
     if (mine && mine.detail.length < 80) mine.detail += out;
+    // Printers draw text one character per cell, so these scripts come out unjoined on paper too.
+    if (!this.warnedJoined && /[֐-ࣿיִ-ﻼ]/.test(out)) {
+      this.warnedJoined = true;
+      this.onEvent({ type: 'note', text: 'Arabic, Kurdish or Hebrew letters are shown unjoined, one per cell, and a real printer prints them the same way. To print joined letters, send the text as an image.' });
+    }
   }
 
   flushText() {
@@ -220,7 +226,7 @@ export class Decoder {
     if (this.x + cw > this.area && this.x > 0) this.newline();
     const style = {
       bold: this.bold, underline: this.underline, invert: this.invert, upside: this.upside,
-      font: this.font, sx: this.sx, sy: this.sy, space: this.charSpace * this.sx,
+      font: this.font, sx: this.sx, sy: this.sy, space: this.charSpace * this.sx, rotate: this.rotate,
     };
     const prev = this.line.at(-1);
     const same = prev?.text !== undefined && prev.end === this.x && Object.keys(style).every((k) => prev[k] === style[k]);
@@ -233,9 +239,9 @@ export class Decoder {
   newline(extra = 0) {
     const tallest = this.line.reduce((m, r) => Math.max(m, r.h), 0);
     const height = Math.max(this.spacing, tallest);
-    const prev = this.items.at(-1);
+    const prev = this.sink.at(-1);
     if (this.line.length) {
-      this.add({ type: 'line', height, ink: tallest, width: this.x, align: this.align, left: this.left, area: this.area, runs: this.line });
+      this.add({ type: 'line', height, ink: tallest, width: this.x, align: this.pageMode ? 0 : this.align, left: this.left, area: this.area, runs: this.line });
     } else if (prev?.type === 'feed') prev.dots += height;
     else this.add({ type: 'feed', dots: height });
     this.line = [];
@@ -246,7 +252,7 @@ export class Decoder {
   feed(dots) {
     if (this.line.length) this.newline(dots - this.spacing);
     else if (dots > 0) {
-      const prev = this.items.at(-1);
+      const prev = this.sink.at(-1);
       if (prev?.type === 'feed') prev.dots += dots;
       else this.add({ type: 'feed', dots });
     }
@@ -254,12 +260,60 @@ export class Decoder {
 
   block(item) {
     if (this.line.length) this.newline();
-    this.add({ ...item, align: this.align, left: this.left, area: this.area });
+    this.add({ ...item, align: this.pageMode ? 0 : this.align, left: this.left, area: this.area });
   }
 
   add(item) {
+    if (this.pageMode) {
+      if (this.page.items.length < MAX_ITEMS) this.page.items.push(item);
+      return;
+    }
     this.items.push(item);
     if (this.items.length >= MAX_ITEMS) this.finish(null);
+  }
+
+  // Where new lines go: the receipt, or the page being composed in page mode.
+  get sink() { return this.pageMode ? this.page.items : this.items; }
+
+  // --- page mode -----------------------------------------------------------
+  // Everything is composed in an area of the page, in one of four directions, then printed
+  // as one block. Lines run along the area's width in that direction.
+
+  enterPage() {
+    if (this.pageMode) return;
+    if (this.line.length) this.newline();
+    this.page = { items: [], dir: 0, x: 0, y: 0, w: this.paperWidth, h: null, saved: [this.left, this.area, this.align] };
+    this.pageMode = true;
+    this.fitPage();
+  }
+
+  // Lines wrap at the area's width, which is its height when the direction is sideways.
+  fitPage() {
+    const { dir, w, h } = this.page;
+    this.left = 0;
+    this.area = dir % 2 ? h ?? this.paperWidth * 2 : w;
+  }
+
+  printPage(stay) {
+    if (!this.pageMode) return;
+    if (this.line.length) this.newline();
+    const { items, dir, x, y, w, h } = this.page;
+    this.page.items = [];
+    if (!stay) this.leavePage();
+    if (!items.length) return;
+    // Straight onto the receipt, even when the page stays open for more.
+    if (y) this.items.push({ type: 'feed', dots: y });
+    this.items.push({ type: 'pagemode', dir, w, h: h ?? (dir % 2 ? this.paperWidth * 2 : null), items, align: 0, left: x, area: this.paperWidth - x });
+    if (this.items.length >= MAX_ITEMS) this.finish(null);
+  }
+
+  leavePage() {
+    if (!this.pageMode) return;
+    [this.left, this.area, this.align] = this.page.saved;
+    this.pageMode = false;
+    this.page = null;
+    this.line = [];
+    this.x = 0;
   }
 
   finish(cut) {
@@ -310,10 +364,10 @@ export class Decoder {
     switch (b) {
       case 0x09: return ['Tab', '', false, () => this.tab()];
       case 0x0a: return ['Line feed', '', false, () => this.newline()];
-      case 0x0c: return ['Form feed', '', false, () => { if (this.line.length) this.newline(); this.nextLabel(); this.pageMode = false; }];
+      case 0x0c: return this.pageMode ? ['Print page', 'and back to standard mode', false, () => this.printPage(false)] : ['Form feed', '', false, () => { if (this.line.length) this.newline(); this.nextLabel(); }];
       case 0x0d: return ['Carriage return', 'ignored'];
       case 0x10: return this.dle();
-      case 0x18: return ['Cancel', '', false, () => { this.line = []; this.x = 0; }];
+      case 0x18: return ['Cancel', this.pageMode ? 'clears the page' : '', false, () => { this.line = []; this.x = 0; if (this.pageMode) this.page.items = []; }];
       case 0x1b: return this.esc();
       case 0x1c: return this.fs();
       case 0x1d: return this.gs();
@@ -406,11 +460,27 @@ export class Decoder {
       case '*': return this.columnImage();
       case 'i': return ['Cut', 'full', false, () => this.cut('full')];
       case 'm': return ['Cut', 'partial', false, () => this.cut('partial')];
-      case 'L': return ['Page mode', 'drawn top to bottom like standard mode', false, () => { this.pageMode = true; }];
-      case 'S': return ['Standard mode', '', false, () => { this.pageMode = false; }];
-      case 'W': this.take(8); return ['Page area', 'ignored'];
-      case 'T': return ['Page direction', `${this.byte()}, ignored`];
-      case 'V': return ['Rotate 90°', `${this.byte()}, ignored`];
+      case 'L': return ['Page mode', '', false, () => this.enterPage()];
+      case 'S': return ['Standard mode', this.pageMode ? 'the unprinted page is dropped' : '', false, () => this.leavePage()];
+      case '': return ['Print page', 'and stay in page mode', !this.pageMode, () => this.printPage(true)];
+      case 'W': {
+        const [x0, x1, y0, y1, w0, w1, h0, h1] = this.take(8);
+        const [x, y, w, h] = [u16(x0, x1), u16(y0, y1), u16(w0, w1), u16(h0, h1)];
+        return ['Page area', `${w}×${h} at ${x}, ${y}`, !this.pageMode, () => {
+          if (!this.pageMode || !w || !h) return;
+          Object.assign(this.page, { x: Math.min(x, this.paperWidth - 8), y: Math.min(y, 4000), w: Math.min(w, this.paperWidth - Math.min(x, this.paperWidth - 8)), h: Math.min(h, 8000) });
+          this.fitPage();
+        }];
+      }
+      case 'T': {
+        const n = this.byte() & 3;
+        const name = ['left to right', 'bottom to top', 'right to left, upside down', 'top to bottom'][n];
+        return ['Page direction', this.pageMode ? name : `${name}, only used in page mode`, false, () => { if (this.pageMode) { this.page.dir = n; this.fitPage(); } }];
+      }
+      case 'V': {
+        const n = this.byte() & 3;
+        return ['Rotate 90°', n ? 'on' : 'off', false, () => { this.rotate = n === 1 || n === 2; }];
+      }
       case '&': {
         const y = this.byte();
         const [c1, c2] = this.take(2);
@@ -510,7 +580,17 @@ export class Decoder {
       case 'a': { const n = this.byte(); return ['Automatic status', n ? 'on' : 'off', false, () => { this.asb = n; this.statusChanged(); }]; }
       case 'T': this.byte(); return ['Go to line start', '', false, () => { this.line = []; this.x = 0; }];
       case 'P': this.take(2); return ['Motion units', 'ignored'];
-      case '$': case '\\': this.take(2); return ['Vertical position', 'ignored'];
+      case '$': case '\\': {
+        const [lo, hi] = this.take(2);
+        let n = u16(lo, hi);
+        if (c === '\\' && n > 32767) n -= 65536;
+        const how = c === '$' ? 'to' : 'by';
+        return ['Vertical position', this.pageMode ? `${how} ${n}` : `${how} ${n}, only used in page mode`, false, () => {
+          if (!this.pageMode) return;
+          if (this.line.length) this.newline();
+          this.page.items.push(c === '$' ? { type: 'pos', y: n } : { type: 'pos', by: n });
+        }];
+      }
       case '^': this.take(3); return ['Run macro', 'ignored'];
       case 'z': this.take(3); return ['Online recovery', 'ignored'];
       case 'Q': {
@@ -610,8 +690,33 @@ export class Decoder {
     return ['Graphic function', `${fn}, ignored`, true];
   }
 
+  // GS ( k with cn 48: PDF417 setup, data and print.
+  pdf417(fn, d) {
+    const pdf = this.pdf;
+    const n = d[2] ?? 0;
+    const set = (name, key, value, detail = String(value)) => [`PDF417 ${name}`, detail, false, () => { pdf[key] = value; }];
+    if (fn === 65) return set('columns', 'columns', Math.min(n, 30), n ? String(n) : 'automatic');
+    if (fn === 66) return set('rows', 'rows', n === 0 || (n >= 3 && n <= 90) ? n : 0, n ? String(n) : 'automatic');
+    if (fn === 67) return set('module width', 'module', Math.max(2, Math.min(n, 8)));
+    if (fn === 68) return set('row height', 'rowHeight', Math.max(2, Math.min(n, 8)));
+    if (fn === 69) {
+      // m 48: a fixed level 0-8. m 49: a share of the data, which the level nearest above it covers.
+      const level = n === 48 ? Math.max(0, Math.min((d[3] ?? 49) - 48, 8)) : null;
+      return set('error correction', 'level', level, level === null ? `${(d[3] ?? 1) * 10}% of the data` : `level ${level}`);
+    }
+    if (fn === 70) return ['PDF417 options', d[2] ? 'truncated, drawn as standard' : 'standard'];
+    if (fn === 80) { const data = latin1(d.subarray(3)); return set('data', 'data', data, data.slice(0, 80)); }
+    if (fn === 81) {
+      return ['Print PDF417', '', !pdf.data, () => {
+        if (pdf.data) this.block({ type: 'pdf417', data: pdf.data, columns: pdf.columns, rows: pdf.rows, level: pdf.level, module: pdf.module, rowHeight: pdf.module * pdf.rowHeight });
+      }];
+    }
+    return ['PDF417 setup', `function ${fn}, ignored`];
+  }
+
   symbol(d) {
     const [cn, fn] = d;
+    if (cn === 48) return this.pdf417(fn, d);
     if (cn !== 49) {
       const name = cn === 48 ? 'PDF417' : `2D code ${cn}`;
       if (fn === 80) { const data = latin1(d.subarray(3)); return [`${name} data`, data, false, () => { this.symData = data; }]; }

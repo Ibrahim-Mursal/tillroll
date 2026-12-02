@@ -19,7 +19,7 @@ const CODE_PAGE = {
 };
 const digits = (s) => s.replace(/\D/g, '');
 const codePage = (name) => Object.values(CODE_PAGES).find(([n]) => digits(n) === digits(name))?.[1];
-const SYMBOL = { 1: 'CODE128', '1A': 'CODE128', '1B': 'CODE128', '1C': 'CODE128', 2: 'ITF', 3: 'CODE39', K: 'CODABAR', E30: 'EAN13', E80: 'EAN8', UA0: 'UPC-A' };
+const SYMBOL = { 1: 'CODE128', '1A': 'CODE128', '1B': 'CODE128', '1C': 'CODE128', 2: 'ITF', 3: 'CODE39', K: 'CODABAR', E30: 'EAN13', E80: 'EAN8', UA0: 'UPC-A', UE0: 'UPC-E', 9: 'CODE93' };
 
 const SETTINGS = [
   ['Speed', /^S\d+$/], ['Darkness', /^D\d+$/], ['Print direction', /^Z[A-Z]$/], ['Options', /^O[A-Z0-9,]*$/],
@@ -251,6 +251,7 @@ export class PplbDecoder {
     const n = numbers(parts.slice(0, 2));
     const data = parts.at(-1);
     if (!n || data?.text === undefined) return null;
+    if (parts[2] === 'P') return ['PDF417', `${data.text.slice(0, 80)} (size options are not read, drawn at default size)`, false, () => this.add({ type: 'code', kind: 'PDF417', x: n[0], y: n[1], data: data.text })];
     if (parts[2] !== 'Q') return ['2D code', `type ${parts[2]} is not drawn yet`, true];
     const opts = parts.slice(3, -1).filter((p) => typeof p === 'string');
     const size = Number(opts.find((p) => /^s\d+$/.test(p))?.slice(1) ?? 3);

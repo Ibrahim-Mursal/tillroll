@@ -160,3 +160,46 @@ test('random bytes never throw', () => {
     run(b, {}, 37);
   }
 });
+
+test('Arabic-script text gets one note that printers leave it unjoined', () => {
+  const { events, receipts } = run(Uint8Array.from([...Buffer.from('سڵاو سڵاو\n', 'utf8'), ...CUT]), { encoding: 'utf-8' });
+  assert.equal(receipts.length, 1);
+  const notes = events.filter((e) => e.type === 'note');
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].text, /unjoined/);
+});
+
+test('page mode composes an area and prints it as one block', () => {
+  const ESC = 0x1b, GS = 0x1d;
+  const { receipts } = run(bytes(
+    'Before', LF,
+    [ESC, 0x4c], // page mode
+    [ESC, 0x57, 0, 0, 0, 0, 0x80, 1, 200, 0], // area 384 x 200 at 0, 0
+    [ESC, 0x54, 3], // top to bottom
+    [ESC, 0x61, 1], 'Sideways', LF,
+    [GS, 0x24, 100, 0], 'Lower', LF,
+    [0x0c], // print, back to standard mode
+    'After', LF, CUT,
+  ));
+  const [r] = receipts;
+  const page = r.items.find((i) => i.type === 'pagemode');
+  assert.deepEqual([page.dir, page.w, page.h], [3, 384, 200]);
+  assert.deepEqual(page.items.filter((i) => i.type === 'line').map((l) => [l.runs[0].text, l.align]), [['Sideways', 0], ['Lower', 0]]);
+  assert.deepEqual(page.items.find((i) => i.type === 'pos'), { type: 'pos', y: 100 });
+  assert.deepEqual(textOf(r), ['Before', 'After']);
+  assert.deepEqual(r.commands.filter((c) => c.unknown), []);
+});
+
+test('ESC FF prints the page and stays in page mode; ESC S drops an unprinted page', () => {
+  const ESC = 0x1b;
+  const { receipts } = run(bytes([ESC, 0x4c], 'One', LF, [ESC, 0x0c], 'Two', LF, [ESC, 0x0c], 'Dropped', LF, [ESC, 0x53], 'Standard', LF, CUT));
+  const pages = receipts[0].items.filter((i) => i.type === 'pagemode');
+  assert.deepEqual(pages.map((p) => p.items[0].runs[0].text), ['One', 'Two']);
+  assert.deepEqual(textOf(receipts[0]), ['Standard']);
+});
+
+test('ESC V turns characters a quarter turn', () => {
+  const { receipts } = run(bytes([0x1b, 0x56, 1], 'Turned', LF, [0x1b, 0x56, 0], 'Upright', LF, CUT));
+  const runs = receipts[0].items.filter((i) => i.type === 'line').map((l) => l.runs[0].rotate);
+  assert.deepEqual(runs, [true, false]);
+});

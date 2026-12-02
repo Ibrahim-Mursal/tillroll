@@ -61,7 +61,7 @@ test('IPP answers in the shape it was asked', () => {
 });
 
 test('a page sent over IPP prints as an image on the chosen printer', async (t) => {
-  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, idleMs: 50, printer: 'epson-tm-t20iii' });
+  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, webPort: 0, idleMs: 50, printer: 'epson-tm-t20iii' });
   await app.listen();
   t.after(() => app.close());
 
@@ -88,7 +88,7 @@ test('a page sent over IPP prints as an image on the chosen printer', async (t) 
 });
 
 test('the IPP port refuses anything a web page could send', async (t) => {
-  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0 });
+  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, webPort: 0 });
   await app.listen();
   t.after(() => app.close());
   assert.equal((await post(app.ippPort, 'x', 'text/plain')).status, 415);
@@ -96,7 +96,7 @@ test('the IPP port refuses anything a web page could send', async (t) => {
 });
 
 test('the document name a program sends becomes the print title, and a broken page is reported', async (t) => {
-  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, idleMs: 50 });
+  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, webPort: 0, idleMs: 50 });
   await app.listen();
   t.after(() => app.close());
   await post(app.ippPort, ippRequest(0x02, [[0x42, 'job-name', 'Owlava Pharmacy']], pwgPage({ width: 576 })));

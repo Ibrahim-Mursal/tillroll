@@ -1,6 +1,7 @@
 // Draws a decoded receipt on a canvas, in printer dots.
 import { encodeQr } from './core/qr.js';
 import { encodeBarcode, supported } from './core/barcodes.js';
+import { encodePdf417 } from './core/pdf417.js';
 import { GAP } from './core/paper.js';
 import { LABEL_FONTS } from './core/pplb.js';
 
@@ -16,6 +17,8 @@ function itemHeight(item) {
   if (item.type === 'line') return item.height;
   if (item.type === 'image') return item.h * item.sy;
   if (item.type === 'qr') return item.matrix ? item.matrix.length * item.size : 30;
+  if (item.type === 'pdf417') return item.rows ? item.rows.length * item.rowHeight : 80;
+  if (item.type === 'pagemode') return item.h ?? item.used;
   const hri = item.hri ? (item.hri === 3 ? 2 : 1) * 26 : 0;
   return item.height + (item.code ? hri : 0);
 }
@@ -24,15 +27,56 @@ function itemWidth(item) {
   if (item.type === 'line') return item.width;
   if (item.type === 'image') return item.w * item.sx;
   if (item.type === 'qr') return item.matrix ? item.matrix.length * item.size : 300;
+  if (item.type === 'pdf417') return item.rows ? item.rows[0].length * item.module : 300;
+  if (item.type === 'pagemode') return item.w;
   return item.code ? item.code.bars.length * item.module : 300;
 }
 
-function prepare(receipt) {
-  return receipt.items.map((item) => {
-    if (item.type === 'qr') return { ...item, matrix: encodeQr(item.data, item.ec) };
-    if (item.type === 'barcode') return { ...item, code: encodeBarcode(item.sym, item.data) };
-    return item;
+function prepareItem(item) {
+  if (item.type === 'qr') return { ...item, matrix: encodeQr(item.data, item.ec) };
+  if (item.type === 'pdf417') return { ...item, rows: encodePdf417(item.data, item) };
+  if (item.type === 'barcode') return { ...item, code: encodeBarcode(item.sym, item.data) };
+  if (item.type === 'pagemode') return layoutPage({ ...item, items: item.items.map(prepareItem) });
+  return item;
+}
+const prepare = (receipt) => receipt.items.map(prepareItem);
+
+// Places a page's contents top to bottom along its lines, honouring jumps to a position.
+// used: how far down the page the contents reach, for a page with no set height.
+function layoutPage(page) {
+  let y = 0;
+  let used = 0;
+  page.tops = page.items.map((item) => {
+    if (item.type === 'pos') {
+      y = Math.max(0, item.y ?? y + item.by);
+      return y;
+    }
+    const top = y;
+    y += itemHeight(item);
+    if (item.type !== 'feed') used = Math.max(used, y);
+    return top;
   });
+  page.used = Math.max(used, 1);
+  return page;
+}
+
+// Draws a page in its direction: lines run left to right (0), bottom to top (1),
+// right to left upside down (2) or top to bottom (3).
+function drawPage(g, page, x, y) {
+  const w = page.w;
+  const h = itemHeight(page);
+  g.save();
+  g.beginPath();
+  g.rect(x, y, w, h);
+  g.clip();
+  g.translate(x, y);
+  if (page.dir === 1) { g.translate(0, h); g.rotate(-Math.PI / 2); }
+  if (page.dir === 2) { g.translate(w, h); g.rotate(Math.PI); }
+  if (page.dir === 3) { g.translate(w, 0); g.rotate(Math.PI / 2); }
+  page.items.forEach((item, i) => {
+    if (item.type !== 'feed' && item.type !== 'pos') drawItem(g, item, page.tops[i], 0);
+  });
+  g.restore();
 }
 
 const bitmaps = new WeakMap();
@@ -73,7 +117,15 @@ function drawText(g, run, x, bottom) {
     g.save();
     g.translate(x + step * i + (step - run.space) / 2, top + (run.upside ? h : 0));
     g.scale(run.sx * (run.upside ? -1 : 1), run.sy * (run.upside ? -1 : 1));
-    g.fillText(ch, 0, cell.h * 0.78);
+    if (run.rotate) {
+      // Turned a quarter clockwise about the middle of its cell, shrunk so it still fits.
+      g.translate(0, cell.h / 2);
+      g.rotate(Math.PI / 2);
+      g.scale(0.6, 0.6);
+      g.textBaseline = 'middle';
+      g.fillText(ch, 0, 0);
+      g.textBaseline = 'alphabetic';
+    } else g.fillText(ch, 0, cell.h * 0.78);
     g.restore();
   });
   if (run.underline && !run.invert) g.fillRect(x, bottom - run.underline, width, run.underline);
@@ -91,6 +143,13 @@ function drawPlaceholder(g, x, y, w, h, text) {
   g.fillText(text, x + w / 2, y + h / 2, w - 16);
 }
 
+// Rows of modules, as a PDF417 symbol is drawn. Runs of bars are filled in one go.
+function drawRows(g, rows, x, y, module, rowHeight) {
+  rows.forEach((row, r) => {
+    for (const m of row.matchAll(/1+/g)) g.fillRect(x + m.index * module, y + r * rowHeight, m[0].length * module, rowHeight);
+  });
+}
+
 function drawItem(g, item, y, margin) {
   const h = itemHeight(item);
   const free = item.area - itemWidth(item);
@@ -106,6 +165,12 @@ function drawItem(g, item, y, margin) {
     if (!item.matrix) return drawPlaceholder(g, x, y, 300, h, 'QR: too much data');
     g.fillStyle = INK;
     item.matrix.forEach((row, r) => row.forEach((on, c) => { if (on) g.fillRect(x + c * item.size, y + r * item.size, item.size, item.size); }));
+  } else if (item.type === 'pagemode') {
+    drawPage(g, item, x, y);
+  } else if (item.type === 'pdf417') {
+    if (!item.rows) return drawPlaceholder(g, x, y, 300, h, 'PDF417: too much data');
+    g.fillStyle = INK;
+    drawRows(g, item.rows, x, y, item.module, item.rowHeight);
   } else {
     if (!item.code) return drawPlaceholder(g, x, y, 300, h, `${item.sym}: ${supported(item.sym) ? 'invalid data' : 'not drawn yet'}`);
     const top = y + (item.hri & 1 ? 26 : 0);
@@ -137,7 +202,7 @@ function drawOnLabel(g, item, fonts) {
   if (item.turn) g.rotate((item.turn * Math.PI) / 2);
   if (item.type === 'bitmap') g.drawImage(bitmap(item), 0, 0);
   else if (item.type === 'text') {
-    const [w, h, gap] = fonts[item.font];
+    const [w, h, gap] = item.cell ?? fonts[item.font];
     const chars = [...item.text];
     const step = (w + gap) * item.sx;
     if (item.invert) g.fillRect(0, 0, step * chars.length, h * item.sy);
@@ -159,6 +224,10 @@ function drawOnLabel(g, item, fonts) {
       [...code.bars].forEach((b, i) => { if (b === '1') g.fillRect(i * item.module, 0, item.module, item.height); });
       if (item.text) barcodeText(g, code.text, (code.bars.length * item.module) / 2, item.height + 4);
     } else drawPlaceholder(g, 0, 0, 240, Math.max(30, item.height), `${item.sym}: ${supported(item.sym) ? 'invalid data' : 'not drawn yet'}`);
+  } else if (item.type === 'code' && item.kind === 'PDF417') {
+    const rows = encodePdf417(item.data, item);
+    if (rows) drawRows(g, rows, 0, 0, item.module ?? 2, item.rowHeight ?? 6);
+    else drawPlaceholder(g, 0, 0, 240, 60, 'PDF417: too much data');
   } else if (item.type === 'code') {
     const matrix = encodeQr(item.data, item.ec);
     if (matrix) matrix.forEach((row, r) => row.forEach((on, c) => { if (on) g.fillRect(c * item.size, r * item.size, item.size, item.size); }));
@@ -174,6 +243,12 @@ function drawOnLabel(g, item, fonts) {
     const [w, h, t] = [item.x2 - item.x, item.y2 - item.y, item.t];
     g.lineWidth = t;
     if (t > 0) g.strokeRect(t / 2, t / 2, w - t, h - t);
+  } else if (item.type === 'ellipse') {
+    const t = Math.max(1, item.t);
+    g.lineWidth = t;
+    g.beginPath();
+    g.ellipse(item.w / 2, item.h / 2, Math.max(0, (item.w - t) / 2), Math.max(0, (item.h - t) / 2), 0, 0, Math.PI * 2);
+    g.stroke();
   } else if (item.type === 'diagonal') {
     const [w, h, t] = [item.x2 - item.x, item.y2 - item.y, item.t];
     g.beginPath();
@@ -273,21 +348,4 @@ export function renderReceipt(receipt, turns = 0) {
   return { canvas, width, height, labels, stops: stops.filter((s) => s <= height) };
 }
 
-export function receiptText(receipt) {
-  if (receipt.drawing) return receipt.items.map((i) => ({ text: i.text, bars: `[${i.sym} ${i.raw}]`, code: `[QR ${i.data}]`, bitmap: '[image]' })[i.type]).filter(Boolean).join('\n');
-  return receipt.items.map((i) => {
-    if (i.type === 'line') {
-      let out = '';
-      for (const r of i.runs) {
-        if (r.text === undefined) continue;
-        const col = Math.round(r.x / CELL[r.font].w);
-        out = (r.sx === 1 ? out.padEnd(col) : out) + r.text;
-      }
-      return out;
-    }
-    if (i.type === 'qr') return `[QR ${i.data}]`;
-    if (i.type === 'barcode') return `[${i.sym} ${i.data}]`;
-    if (i.type === 'image') return '[image]';
-    return '';
-  }).join('\n').trim();
-}
+export { receiptText } from './core/summary.js';

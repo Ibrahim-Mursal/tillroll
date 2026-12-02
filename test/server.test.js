@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 async function start(t, options = {}) {
-  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, idleMs: 150, ...options });
+  const app = createTillroll({ port: 0, uiPort: 0, ippPort: 0, webPort: 0, idleMs: 150, ...options });
   await app.listen();
   t.after(() => app.close());
   return app;
@@ -258,4 +258,33 @@ test('without Windows the printer section says so', async (t) => {
   const app = await start(t);
   assert.deepEqual(JSON.parse((await request(app, { path: '/api/windows' })).text), { supported: false });
   assert.equal((await windowsPost(app, 'add')).status, 400);
+});
+
+test('tests can read prints back as text, and wait for the next one', async (t) => {
+  const app = await start(t);
+  assert.equal((await request(app, { path: '/api/receipts/latest' })).status, 404);
+  const waiting = request(app, { path: '/api/receipts/latest?wait=3000' });
+  (await connect(app)).end('Total 4.50\n\x1dV\x00');
+  const first = JSON.parse((await waiting).text);
+  assert.equal(first.cut, 'full');
+  assert.equal(first.text, 'Total 4.50');
+  const [listed] = JSON.parse((await request(app, { path: '/api/receipts' })).text);
+  assert.deepEqual([listed.id, listed.title, listed.text, listed.problems], [first.id, 'Total 4.50', 'Total 4.50', 0]);
+  assert.equal(JSON.parse((await request(app, { path: `/api/receipts/${first.id}` })).text).id, first.id);
+  const none = await request(app, { path: `/api/receipts/latest?after=${first.id}&wait=100` });
+  assert.equal(none.status, 404);
+});
+
+test('the viewer gets short summaries and only the newest print in full', async (t) => {
+  const app = await start(t);
+  for (const [n, word] of ['one', 'two'].entries()) {
+    (await connect(app)).end(`${word}\n\x1dV\x00`);
+    await until(() => app.receipts.length === n + 1);
+  }
+  const res = await new Promise((resolve) => http.get({ port: app.uiPort, host: '127.0.0.1', path: '/api/events' }, resolve));
+  const [chunk] = await once(res, 'data');
+  res.destroy();
+  const hello = JSON.parse(String(chunk).split('data: ')[1]);
+  assert.deepEqual(hello.receipts.map((r) => [r.title, 'items' in r]), [['one', false], ['two', false]]);
+  assert.equal(hello.latest.id, hello.receipts[1].id);
 });

@@ -2,7 +2,8 @@ import { Printer } from './core/printer.js';
 import { LIMITS, makePaper, paperName } from './core/paper.js';
 import { BRANDS, DEFAULT_MODEL, defaultPaper, describe, findModel, modelsOf, sizesFor } from './core/models.js';
 import { testPage } from './core/testpage.js';
-import { renderReceipt, receiptText } from './render.js';
+import { renderReceipt } from './render.js';
+import { receiptText, summarise } from './core/summary.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -92,27 +93,17 @@ async function drain() {
 
 // --- panel ---------------------------------------------------------------
 
-function title(receipt) {
-  if (receipt.title) return receipt.title;
-  if (receipt.drawing) {
-    const name = receipt.items.find((i) => i.type === 'text' && i.text.trim())?.text.trim() ?? 'Label';
-    return receipt.copies > 1 ? `${name} (${receipt.copies} copies)` : name;
-  }
-  const line = receipt.items.find((i) => i.type === 'line' && i.runs.some((r) => r.text?.trim()));
-  return line ? line.runs.map((r) => r.text ?? '').join(' ').trim() : 'Graphics only';
-}
-
 function listReceipts() {
   $('no-receipts').hidden = receipts.length > 0;
   $('receipts').replaceChildren(...receipts.toReversed().map((r) => {
     const b = document.createElement('button');
     const name = document.createElement('b');
     const time = document.createElement('time');
-    name.textContent = title(r);
+    name.textContent = r.title;
     time.textContent = new Date(r.time).toLocaleTimeString();
     b.append(name, time);
-    b.setAttribute('aria-current', r === current);
-    b.onclick = () => { if (!printing) select(r, true); };
+    b.setAttribute('aria-current', r.id === current?.id);
+    b.onclick = () => { if (!printing) open(r); };
     const li = document.createElement('li');
     li.append(b);
     return li;
@@ -151,8 +142,34 @@ function select(receipt, draw) {
   listCommands();
 }
 
+// The list holds short summaries; a print is fetched in full when it is opened.
+async function open(entry) {
+  let receipt = full.get(entry.id);
+  if (!receipt) {
+    try {
+      const res = await fetch(`api/receipts/${entry.id}`);
+      if (!res.ok) throw new Error(res.status === 404 ? 'It is no longer kept.' : await res.text());
+      receipt = await res.json();
+    } catch (e) {
+      $('status').textContent = `Could not open that print. ${e.message}`;
+      return;
+    }
+    remember(receipt);
+  }
+  select(receipt, true);
+}
+
+// Opened prints, kept so going back to one does not fetch it again. Without a server
+// (the browser demo) every print lives only here, so none are dropped.
+const full = new Map();
+function remember(receipt) {
+  full.set(receipt.id, receipt);
+  for (const id of full.keys()) if (online && full.size > 10) full.delete(id);
+}
+
 function addReceipt(receipt) {
-  receipts.push(receipt);
+  remember(receipt);
+  receipts.push(summarise(receipt));
   receipts = receipts.slice(-KEEP);
   listReceipts();
   queue.push(receipt);
@@ -162,6 +179,7 @@ function addReceipt(receipt) {
 function clearAll() {
   receipts = [];
   current = drawn = null;
+  full.clear();
   queue.length = 0;
   $('paper').hidden = true;
   $('hint').hidden = false;
@@ -349,9 +367,11 @@ function connect() {
     $('hint').replaceChildren('Send a receipt or label to ', address);
     receipts = hello.receipts;
     current = null;
+    full.clear();
+    if (hello.latest) remember(hello.latest);
     showState(hello.state);
     listReceipts();
-    if (receipts.length) select(receipts.at(-1), true);
+    if (hello.latest) select(hello.latest, true);
     else clearAll();
   });
   events.addEventListener('receipt', (e) => addReceipt(JSON.parse(e.data)));

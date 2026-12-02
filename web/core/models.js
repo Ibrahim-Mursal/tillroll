@@ -1,5 +1,5 @@
 // Printers tillroll can stand in for. Only models whose language tillroll speaks are listed:
-// ESC/POS for receipts, and PPLB or EPL2 (which PPLB follows) for labels.
+// ESC/POS and StarPRNT for receipts; PPLB, EPL2 (which PPLB follows), TSPL and ZPL for labels.
 // `widths` maps paper width in mm to dots per line. `source` says where the numbers come from.
 import { makePaper } from './paper.js';
 
@@ -7,11 +7,11 @@ export const MODELS = [
   {
     id: 'generic-receipt', brand: 'Generic', name: 'Receipt printer', kind: 'roll', language: 'auto', dpi: 203,
     widths: { 58: 384, 80: 576, 112: 832 }, custom: true, cutter: true, drawer: true,
-    source: 'Typical 203 dpi ESC/POS printer. Also reads labels if a job sends PPLB.',
+    source: 'Typical 203 dpi ESC/POS printer. Also reads labels if a job sends PPLB, EPL2, TSPL or ZPL.',
   },
   {
     id: 'generic-label', brand: 'Generic', name: 'Label printer', kind: 'label', language: 'auto', dpi: 'choose', maxWidth: 112,
-    source: 'Any PPLB or EPL2 label printer. Choose its resolution.',
+    source: 'Any PPLB, EPL2, TSPL or ZPL label printer. Choose its resolution.',
   },
   {
     id: 'argox-cp-3140l', brand: 'Argox', name: 'CP-3140L', kind: 'label', language: 'pplb', languageName: 'PPLB', dpi: 300, maxWidth: 105,
@@ -100,25 +100,57 @@ export const MODELS = [
     source: 'Rongta: 203 dpi, 576 dots on 80 mm, 384 on 58 mm. Some versions have 512.',
   },
   {
+    id: 'star-tsp143iv', brand: 'Star', name: 'TSP143IV', kind: 'roll', language: 'star', languageName: 'StarPRNT and Star raster', dpi: 203,
+    widths: { 80: 576 }, cutter: true, drawer: true,
+    source: 'Star product page: 203 dpi, 72 mm print width on 80 mm paper. Its drivers send Star raster graphics.',
+  },
+  {
+    id: 'star-tsp654ii', brand: 'Star', name: 'TSP654II', kind: 'roll', language: 'star', languageName: 'StarPRNT', dpi: 203,
+    widths: { 80: 576 }, cutter: true, drawer: true,
+    source: 'Spec sheet: 203 dpi, 72 mm print width on 80 mm paper.',
+  },
+  {
+    id: 'star-mc-print3', brand: 'Star', name: 'mC-Print3', kind: 'roll', language: 'star', languageName: 'StarPRNT', dpi: 203,
+    widths: { 80: 576 }, cutter: true, drawer: true,
+    source: 'Spec listings: 203 dpi, 72 mm (2.83 in) print width on 80 mm paper.',
+  },
+  {
+    id: 'star-sm-l200', brand: 'Star', name: 'SM-L200', kind: 'roll', language: 'star', languageName: 'StarPRNT', dpi: 203,
+    widths: { 58: 384 }, cutter: false, drawer: false,
+    source: 'Star product page: mobile printer, 203 dpi, 48 mm print width on 58 mm paper, tear bar.',
+  },
+  {
     id: 'xprinter-xp-n160ii', brand: 'Xprinter', name: 'XP-N160II', kind: 'roll', language: 'escpos', dpi: 203,
     widths: { 80: 576 }, cutter: true, drawer: true,
     source: 'Xprinter datasheet: 72 mm print width, auto cutter.',
   },
   {
-    id: 'zebra-gc420d', brand: 'Zebra', name: 'GC420d', kind: 'label', language: 'pplb', languageName: 'EPL2', dpi: 203, maxWidth: 104,
-    source: 'Zebra spec sheet: EPL2 and ZPL, 203 dpi, 104 mm. Set it to EPL2.',
+    id: 'zebra-gc420d', brand: 'Zebra', name: 'GC420d', kind: 'label', language: 'zpl|pplb', languageName: 'ZPL and EPL2', dpi: 203, maxWidth: 104,
+    source: 'Zebra spec sheet: ZPL and EPL2, 203 dpi, 104 mm.',
   },
   {
-    id: 'zebra-gk420d', brand: 'Zebra', name: 'GK420d', kind: 'label', language: 'pplb', languageName: 'EPL2', dpi: 203, maxWidth: 104,
-    source: 'Zebra spec sheet: EPL2 and ZPL, 203 dpi, 104 mm. Set it to EPL2.',
+    id: 'zebra-gk420d', brand: 'Zebra', name: 'GK420d', kind: 'label', language: 'zpl|pplb', languageName: 'ZPL and EPL2', dpi: 203, maxWidth: 104,
+    source: 'Zebra spec sheet: ZPL and EPL2, 203 dpi, 104 mm.',
   },
   {
-    id: 'zebra-gx420d', brand: 'Zebra', name: 'GX420d', kind: 'label', language: 'pplb', languageName: 'EPL2', dpi: 203, maxWidth: 104,
-    source: 'Zebra spec sheet: EPL2 and ZPL, 203 dpi, 104 mm. Set it to EPL2.',
+    id: 'zebra-gx420d', brand: 'Zebra', name: 'GX420d', kind: 'label', language: 'zpl|pplb', languageName: 'ZPL and EPL2', dpi: 203, maxWidth: 104,
+    source: 'Zebra spec sheet: ZPL and EPL2, 203 dpi, 104 mm.',
   },
   {
-    id: 'zebra-zd220d', brand: 'Zebra', name: 'ZD220d', kind: 'label', language: 'pplb', languageName: 'EPL2', dpi: 203, maxWidth: 104,
-    source: 'Zebra spec sheet: EPL2 and ZPL, 203 dpi, 104 mm. Set it to EPL2.',
+    id: 'zebra-zd220d', brand: 'Zebra', name: 'ZD220d', kind: 'label', language: 'zpl|pplb', languageName: 'ZPL and EPL2', dpi: 203, maxWidth: 104,
+    source: 'Zebra spec sheet: ZPL and EPL2, 203 dpi, 104 mm.',
+  },
+  {
+    id: 'zebra-zd421d', brand: 'Zebra', name: 'ZD421d', kind: 'label', language: 'zpl|pplb', languageName: 'ZPL and EPL2', dpi: 203, maxWidth: 104,
+    source: 'Zebra spec sheet: ZPL and EPL2, 203 dpi, 4.09 in (104 mm) print width.',
+  },
+  {
+    id: 'tsc-te200', brand: 'TSC', name: 'TE200', kind: 'label', language: 'tspl', languageName: 'TSPL', dpi: 203, maxWidth: 108,
+    source: 'TSC spec sheet: 203 dpi, 108 mm (4.25 in) print width, TSPL-EZ.',
+  },
+  {
+    id: 'xprinter-xp-420b', brand: 'Xprinter', name: 'XP-420B', kind: 'label', language: 'tspl|zpl|pplb', languageName: 'TSPL, ZPL and EPL2', dpi: 203, maxWidth: 108,
+    source: 'Retailer listings (no Xprinter datasheet found): 203 dpi, 108 mm print width, TSPL, EPL, ZPL and DPL.',
   },
 ];
 
@@ -143,7 +175,7 @@ export const defaultPaper = (model) => makePaper({ ...(sizesFor(model).find((p) 
 
 export function describe(model) {
   const parts = [model.kind === 'roll' ? 'Receipts' : 'Labels'];
-  if (model.language === 'auto') parts.push('reads ESC/POS and PPLB');
+  if (model.language === 'auto') parts.push('reads ESC/POS, PPLB, TSPL and ZPL');
   else parts.push(model.languageName ?? 'ESC/POS');
   if (model.dpi !== 'choose') parts.push(`${model.dpi} dpi`);
   if (model.kind === 'roll') {
