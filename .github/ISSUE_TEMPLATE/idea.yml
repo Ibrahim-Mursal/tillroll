@@ -1,0 +1,11 @@
+name: Idea or missing printer
+description: A printer model, command or feature you'd like to see
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help you
+      description: For a printer model, link its spec sheet so the resolution and paper width can be checked.
+    validations:
+      required: true

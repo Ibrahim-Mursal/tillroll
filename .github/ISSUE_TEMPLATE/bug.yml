@@ -1,0 +1,28 @@
+name: Something prints wrong
+description: A receipt or label looks different from the real printer, or tillroll misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what tillroll did instead. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer and paper
+      description: The model and paper chosen in the viewer.
+      placeholder: Epson TM-T20III, 80 mm
+  - type: textarea
+    id: bytes
+    attributes:
+      label: The print job
+      description: Attach the raw bytes (a .bin file), or say which library and code sent it. Remove customer details first.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `npx tillroll --version`, plus your OS and Node version.
+      placeholder: 0.1.0, Windows 11, Node 22
