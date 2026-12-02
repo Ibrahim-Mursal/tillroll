@@ -47,7 +47,7 @@ h1 { margin: 0; font-size: 26px; line-height: 1.1; }
 h2 { margin: 0; font-size: 16px; }
 header p { margin: 4px 0 0; color: var(--soft); }
 .controls { display: grid; grid-template-columns: 3fr 2fr; gap: 14px 12px; }
-.buttons, .status, .custom, .resolution { grid-column: 1 / -1; }
+.buttons, .status, .custom, .wide { grid-column: 1 / -1; }
 .buttons { display: flex; gap: 8px; }
 .status { margin: 0; color: var(--bad); }
 .status:empty { display: none; }
@@ -63,6 +63,10 @@ fieldset input:checked + span { background: var(--ink); color: #fff; border-colo
 .field { min-width: 0; }
 .field label { display: block; padding: 0 0 5px; font-weight: 600; font-size: 14px; }
 .field select, .field input { font: inherit; font-size: 14px; width: 100%; height: 36px; padding: 0 8px; border: 1px solid #8b8996; border-radius: 7px; background: #fff; color: var(--ink); }
+.specs { margin: -6px 0 0; font-size: 13px; color: var(--soft); }
+.simulate { border-top: 1px solid var(--line); padding-top: 14px; margin-top: -10px; }
+.simulate summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.simulate .controls { margin-top: 12px; }
 .custom { display: flex; gap: 8px; align-items: end; }
 .custom .field { flex: 1; }
 .custom button { height: 36px; white-space: nowrap; }

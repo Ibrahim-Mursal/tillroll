@@ -54,6 +54,23 @@ printf 'Hello\n\x1dV\x00' | nc localhost 9100
 
 You can also drop a file of raw ESC/POS bytes onto the viewer.
 
+## Choose a printer
+
+Pick the brand and model you are building for at the top of the viewer. tillroll then prints at its resolution and paper width, speaks only its language, and flags commands for hardware it lacks, such as a cut on a printer with a tear bar. **Print test page** prints a page made for that printer. Each printer remembers its own paper size between runs.
+
+| Brand | Models |
+|---|---|
+| Generic | A receipt printer of any width, or a label printer at 203 or 300 dpi |
+| Argox | CP-3140L (300 dpi), OS-214plus, OS-2140: PPLB labels |
+| Bixolon | SRP-330III, SRP-350III, SRP-E300 (180 dpi); SRP-332III, SRP-E302 (203 dpi): receipts |
+| Citizen | CT-S310II, CT-E351: receipts |
+| Epson | TM-T88VI, TM-T88VII (180 dpi); TM-T20III, TM-T82III, TM-m30III (203 dpi): receipts |
+| Rongta | RP326: receipts |
+| Xprinter | XP-58IIH (58 mm, no cutter), XP-N160II: receipts |
+| Zebra | GC420d, GK420d, GX420d, ZD220d, LP 2844: EPL2 labels |
+
+`npx tillroll printers` lists them, and `--printer <id>` picks one from the command line. The specs come from each maker's sheets, and `npx tillroll printers` shows which. If your printer differs, use a generic one. Zebra printers also speak ZPL; tillroll only reads them in EPL2 mode. Star printers (StarPRNT) and ZPL or TSPL label printers are not emulated yet.
+
 ## Use it as a Windows printer
 
 ```
@@ -68,12 +85,13 @@ It uses the built-in `Generic / Text Only` driver, which passes raw ESC/POS thro
 
 | Option | What it does |
 |---|---|
-| `--width 58` | Receipt paper width in mm, 40 to 112 (default 80) |
-| `--label 50x30` | Load labels of this size in mm instead of a receipt roll |
+| `--printer epson-tm-t88vii` | Which printer to be (default: the last one chosen) |
+| `--width 58` | Receipt paper width in mm, for this run only |
+| `--label 50x30` | Labels of this size in mm, for this run only |
 | `--port 9200` | Printer port (default 9100) |
 | `--ui-port 9201` | Viewer port (default 9101) |
-| `--dpi 300` | Label resolution, 203 or 300 (default 203) |
-| `--language pplb` | Skip detection and use `escpos` or `pplb` for every job |
+| `--dpi 300` | Resolution of a generic label printer, 203 or 300 |
+| `--language pplb` | Use `escpos` or `pplb` for every job, instead of what the printer speaks |
 | `--encoding utf-8` | Decode text as `utf-8`, `gb18030`, `shift_jis`, `big5` or `euc-kr` |
 | `--host 0.0.0.0` | Accept jobs from other devices, such as a tablet |
 | `--no-open` | Don't open the browser |

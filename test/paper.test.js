@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makePaper, parseLabel, PRESETS } from '../web/core/paper.js';
+import { makePaper, parseLabel } from '../web/core/paper.js';
+import { MODELS, sizesFor } from '../web/core/models.js';
 import { Decoder } from '../web/core/decoder.js';
 
 const roll = (width) => makePaper({ type: 'roll', width });
@@ -18,7 +19,7 @@ test('paper sizes become printer dots', () => {
   assert.equal(parseLabel('55.1x28').labelDots, 224);
   assert.deepEqual([makePaper({ type: 'label', width: 55, height: 28, dpi: 300 })].map((p) => [p.dots, p.labelDots]), [[650, 331]]);
   assert.throws(() => makePaper({ type: 'label', width: 55, height: 28, dpi: 600 }));
-  for (const [type, list] of Object.entries(PRESETS)) for (const p of list) makePaper({ type, ...p });
+  for (const m of MODELS) for (const p of sizesFor(m)) makePaper({ ...p, dpi: 203 }, m);
 });
 
 test('bad paper is refused', () => {

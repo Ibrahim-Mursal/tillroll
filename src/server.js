@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Printer } from '../web/core/printer.js';
-import { DEFAULT_PAPER, makePaper } from '../web/core/paper.js';
+import { makePaper } from '../web/core/paper.js';
+import { DEFAULT_MODEL, defaultPaper, findModel } from '../web/core/models.js';
+import { loadSettings, saveSettings } from './settings.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -19,12 +21,15 @@ function listen(server, port, host) {
   });
 }
 
-export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1', paper = DEFAULT_PAPER, language = 'auto', encoding = null, keep = 50, idleMs = 2000 } = {}) {
+export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1', printer: printerId = null, paper: paperOverride = null, language: languageOverride = null, settingsFile = null, encoding = null, keep = 50, idleMs = 2000 } = {}) {
   const state = { paper: 'ok', cover: 'closed' };
   const receipts = [];
   const jobs = new Set();
   const viewers = new Set();
   const sockets = new Set();
+  const settings = loadSettings(settingsFile);
+  let model = findModel(printerId ?? settings.printer ?? '') ?? DEFAULT_MODEL;
+  let paper = paperOverride ?? savedPaper(model);
   const offline = () => state.paper === 'out' || state.cover === 'open';
 
   function send(type, data) {
@@ -38,7 +43,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     let timer;
     let mark = '';
     const decoder = new Printer({
-      paper, language, encoding, state,
+      paper, model, language: languageOverride ?? model.language, encoding, state,
       onReply: reply,
       onEvent: (e) => send('printer', e),
       onReceipt: (r) => {
@@ -114,10 +119,39 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     send('state', state);
   }
 
-  function setPaper(next) {
-    paper = makePaper(next ?? {});
+  // The paper this printer was last given, if it still fits it.
+  function savedPaper(m) {
+    try {
+      return makePaper(settings.papers[m.id], m);
+    } catch {
+      return defaultPaper(m);
+    }
+  }
+
+  function remember() {
+    settings.printer = model.id;
+    settings.papers[model.id] = { type: paper.type, width: paper.width, height: paper.height, dpi: paper.dpi };
+    saveSettings(settingsFile, settings);
+  }
+
+  const setup = () => ({ printer: model.id, paper });
+
+  // New connections speak as the new printer; ones already open finish as the old one.
+  function setPrinter(id) {
+    const next = findModel(typeof id === 'string' ? id : '');
+    if (!next) throw new Error('Unknown printer');
+    model = next;
+    paper = savedPaper(model);
     for (const job of jobs) job.setPaper(paper);
-    send('media', paper);
+    remember();
+    send('setup', setup());
+  }
+
+  function setPaper(next) {
+    paper = makePaper(next, model);
+    for (const job of jobs) job.setPaper(paper);
+    remember();
+    send('setup', setup());
   }
 
   async function readBody(req) {
@@ -150,6 +184,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
       try {
         if (pathname === '/api/state') setState(JSON.parse(await readBody(req)));
         else if (pathname === '/api/paper') setPaper(JSON.parse(await readBody(req)));
+        else if (pathname === '/api/printer') setPrinter(JSON.parse(await readBody(req))?.id);
         else if (pathname === '/api/print') { const job = createJob(); job.push(await readBody(req)); job.end(); }
         else if (pathname === '/api/clear') { receipts.length = 0; send('clear', {}); }
         else return reply(404, 'Not found');
@@ -161,7 +196,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
     if (req.method !== 'GET') return reply(405, 'Method not allowed');
     if (pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, paper, state, receipts })}\n\n`);
+      res.write(`event: hello\ndata: ${JSON.stringify({ port: app.port, ...setup(), state, receipts })}\n\n`);
       viewers.add(res);
       res.on('close', () => viewers.delete(res));
       return;
@@ -179,7 +214,7 @@ export function createTillroll({ port = 9100, uiPort = 9101, host = '127.0.0.1',
   });
 
   const app = {
-    state, receipts, setState, port, uiPort,
+    state, receipts, setState, setPaper, setPrinter, get model() { return model; }, get paper() { return paper; }, port, uiPort,
     async listen() {
       app.port = await listen(printer, port, host);
       try {

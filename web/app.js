@@ -1,6 +1,7 @@
 import { Printer } from './core/printer.js';
-import { sampleLabel, sampleReceipt } from './core/sample.js';
-import { DEFAULT_PAPER, LIMITS, PRESETS, makePaper, paperName } from './core/paper.js';
+import { LIMITS, makePaper, paperName } from './core/paper.js';
+import { BRANDS, DEFAULT_MODEL, defaultPaper, describe, findModel, modelsOf, sizesFor } from './core/models.js';
+import { testPage } from './core/testpage.js';
 import { renderReceipt, receiptText } from './render.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,8 @@ const KEEP = 50;
 let receipts = [];
 let current = null;
 let drawn = null;
-let stock = DEFAULT_PAPER;
+let model = DEFAULT_MODEL;
+let stock = defaultPaper(model);
 let port = null;
 let turns = 0;
 let online = false;
@@ -171,30 +173,68 @@ function showState(next) {
   $('status').textContent = stopped ? `${state.cover === 'open' ? 'Cover open' : 'Out of paper'}. Jobs wait until you fix it.` : '';
 }
 
-// Shows the loaded paper: its type, the usual sizes for it, and the custom fields if it is none of those.
-function showStock(next) {
-  stock = next;
-  document.querySelector(`input[name=type][value=${stock.type}]`).checked = true;
-  const presets = PRESETS[stock.type];
-  $('size').replaceChildren(...presets.map((p, i) => new Option(p.height ? `${p.width} × ${p.height} mm` : `${p.width} mm`, i)), new Option('Custom', 'custom'));
-  const preset = presets.findIndex((p) => p.width === stock.width && p.height === stock.height);
-  $('size').value = preset < 0 ? 'custom' : preset;
-  $('custom').hidden = preset >= 0;
-  $('resolution').hidden = stock.type === 'roll';
-  document.querySelector(`input[name=dpi][value="${stock.dpi}"]`).checked = true;
+const sizeName = (p) => (p.height ? `${p.width} × ${p.height} mm labels` : `${p.width} mm roll`);
+const canCustomise = (m) => m.kind === 'label' || m.custom;
+
+// Brand first, then that brand's models. Receipt and label printers are kept apart in each list.
+const kindName = { roll: 'Receipt printers', label: 'Label printers' };
+function listBrands() {
+  $('brand').replaceChildren(...BRANDS.map((b) => new Option(b, b)));
+}
+function listModels(brand) {
+  const groups = Map.groupBy(modelsOf(brand), (m) => m.kind);
+  $('model').replaceChildren(...[...groups].map(([kind, models]) => {
+    const group = document.createElement('optgroup');
+    group.label = kindName[kind];
+    group.append(...models.map((m) => new Option(m.name, m.id)));
+    return group;
+  }));
+}
+
+// Shows the chosen printer, its specs, and the paper loaded in it.
+function showSetup(id, paper) {
+  model = findModel(id) ?? DEFAULT_MODEL;
+  stock = paper;
+  $('brand').value = model.brand;
+  listModels(model.brand);
+  $('model').value = model.id;
+  $('specs').textContent = describe(model);
+  $('specs').title = model.source;
+  const sizes = sizesFor(model);
+  const preset = sizes.findIndex((p) => p.width === stock.width && p.height === stock.height);
+  const options = sizes.map((p, i) => new Option(sizeName(p), i));
+  if (preset < 0) options.push(new Option(`${sizeName(stock)} (your size)`, 'current'));
+  if (canCustomise(model)) options.push(new Option('Another size…', 'custom'));
+  $('size').replaceChildren(...options);
+  $('size').value = preset < 0 ? 'current' : preset;
+  $('custom').hidden = true;
+  $('resolution').hidden = model.dpi !== 'choose';
+  const dpiInput = document.querySelector(`input[name=dpi][value="${stock.dpi}"]`);
+  if (dpiInput) dpiInput.checked = true;
   $('height-field').hidden = stock.type === 'roll';
   $('paper-height').disabled = stock.type === 'roll';
   for (const side of ['width', 'height']) {
     const input = $(`paper-${side}`);
-    [input.min, input.max] = LIMITS[stock.type][side] ?? ['', ''];
+    const limits = LIMITS[stock.type][side];
+    [input.min, input.max] = limits ? [limits[0], side === 'width' && model.maxWidth ? model.maxWidth : limits[1]] : ['', ''];
     input.value = stock[side] ?? '';
   }
-  if (online) $('address').textContent = `Printing on localhost:${port}, ${paperName(stock)}`;
+  if (online) $('address').textContent = `Printing on localhost:${port} as ${model.brand === 'Generic' ? 'a generic printer' : `${model.brand} ${model.name}`}, ${paperName(stock)}`;
+}
+
+function choosePrinter(id) {
+  if (online) return post('api/printer', JSON.stringify({ id }));
+  const m = findModel(id);
+  showSetup(id, defaultPaper(m));
 }
 
 function loadPaper(next) {
   if (online) return post('api/paper', JSON.stringify(next));
-  showStock(makePaper(next));
+  try {
+    showSetup(model.id, makePaper(next, model));
+  } catch (e) {
+    $('status').textContent = e.message;
+  }
 }
 
 let drawerTimer;
@@ -225,6 +265,8 @@ function print(bytes) {
   let noted = false;
   const decoder = new Printer({
     paper: stock,
+    model,
+    language: model.language,
     onEvent: (e) => { printerEvent(e); noted ||= e.type === 'note'; },
     onReceipt: (r) => addReceipt({ id: crypto.randomUUID(), time: Date.now(), ...r }),
   });
@@ -235,8 +277,8 @@ function print(bytes) {
 }
 
 function demoMode() {
-  $('address').textContent = 'Running in your browser. Drop an ESC/POS file here, or use npx tillroll for a live printer.';
-  $('hint').textContent = 'Print the sample, or drop an ESC/POS file here';
+  $('address').textContent = 'Running in your browser. Drop a print file here, or use npx tillroll for a live printer.';
+  $('hint').textContent = 'Print a test page, or drop a print file here';
   document.querySelectorAll('.device').forEach((d) => { d.hidden = true; });
 }
 
@@ -246,7 +288,7 @@ function connect() {
     const hello = JSON.parse(e.data);
     online = true;
     port = hello.port;
-    showStock(hello.paper);
+    showSetup(hello.printer, hello.paper);
     $('hint-address').textContent = `localhost:${hello.port}`;
     receipts = hello.receipts;
     current = null;
@@ -257,7 +299,7 @@ function connect() {
   });
   events.addEventListener('receipt', (e) => addReceipt(JSON.parse(e.data)));
   events.addEventListener('state', (e) => showState(JSON.parse(e.data)));
-  events.addEventListener('media', (e) => showStock(JSON.parse(e.data)));
+  events.addEventListener('setup', (e) => { const s = JSON.parse(e.data); showSetup(s.printer, s.paper); });
   events.addEventListener('clear', clearAll);
   events.addEventListener('printer', (e) => printerEvent(JSON.parse(e.data)));
   events.onerror = () => {
@@ -274,7 +316,9 @@ function connect() {
 
 const printFile = async (file) => { if (file) print(new Uint8Array(await file.arrayBuffer())); };
 
-$('sample').onclick = () => print(stock.type === 'label' ? sampleLabel() : sampleReceipt({ columns: Math.floor(stock.dots / 12) }));
+$('test').onclick = () => print(testPage(model, stock));
+$('model').onchange = () => choosePrinter($('model').value);
+$('brand').onchange = () => choosePrinter(modelsOf($('brand').value)[0].id);
 $('open-file').onclick = () => $('file').click();
 $('file').onchange = async () => { await printFile($('file').files[0]); $('file').value = ''; };
 $('clear').onclick = () => (online ? post('api/clear') : clearAll());
@@ -282,11 +326,11 @@ $('problems').onchange = listCommands;
 for (const input of document.querySelectorAll('.device input')) input.onchange = () => post('api/state', JSON.stringify({ [input.name]: input.value }));
 
 const dpi = () => Number(document.querySelector('input[name=dpi]:checked').value);
-for (const input of document.querySelectorAll('input[name=type]')) input.onchange = () => loadPaper({ type: input.value, ...PRESETS[input.value][1], dpi: dpi() });
 for (const input of document.querySelectorAll('input[name=dpi]')) input.onchange = () => loadPaper({ ...stock, dpi: dpi() });
 $('size').onchange = () => {
-  const preset = PRESETS[stock.type][$('size').value];
-  if (preset) return loadPaper({ type: stock.type, ...preset, dpi: dpi() });
+  if ($('size').value === 'current') return;
+  const preset = sizesFor(model)[$('size').value];
+  if (preset) return loadPaper({ ...preset, dpi: dpi() });
   $('custom').hidden = false;
   $('paper-width').focus();
 };
@@ -326,5 +370,6 @@ addEventListener('drop', (e) => {
   printFile(e.dataTransfer.files[0]);
 });
 
-showStock(stock);
+listBrands();
+showSetup(model.id, stock);
 connect();

@@ -31,18 +31,22 @@
       <p id="address">Connecting…</p>
     </header>
 
-    <section class="controls" aria-label="Printer controls">
-      <fieldset>
-        <legend>Paper type</legend>
-        <label><input type="radio" name="type" value="roll" checked><span>Receipt</span></label>
-        <label><input type="radio" name="type" value="label"><span>Labels</span></label>
-      </fieldset>
+    <section class="controls" aria-label="Printer">
       <div class="field">
-        <label for="size">Size</label>
+        <label for="brand">Brand</label>
+        <select id="brand"></select>
+      </div>
+      <div class="field">
+        <label for="model">Model</label>
+        <select id="model"></select>
+      </div>
+      <p class="specs wide" id="specs"></p>
+      <div class="field wide">
+        <label for="size">Paper</label>
         <select id="size"></select>
       </div>
-      <fieldset class="resolution" id="resolution" hidden>
-        <legend>Label printer resolution</legend>
+      <fieldset class="wide" id="resolution" hidden>
+        <legend>Resolution</legend>
         <label><input type="radio" name="dpi" value="203" checked><span>203 dpi</span></label>
         <label><input type="radio" name="dpi" value="300"><span>300 dpi</span></label>
       </fieldset>
@@ -51,25 +55,31 @@
         <div class="field" id="height-field"><label for="paper-height">Height (mm)</label><input id="paper-height" type="number" step="any" required></div>
         <button>Use this size</button>
       </form>
-      <fieldset class="device">
-        <legend>Paper level</legend>
-        <label><input type="radio" name="paper" value="ok" checked><span>Loaded</span></label>
-        <label><input type="radio" name="paper" value="low"><span>Low</span></label>
-        <label><input type="radio" name="paper" value="out"><span>Out</span></label>
-      </fieldset>
-      <fieldset class="device">
-        <legend>Cover</legend>
-        <label><input type="radio" name="cover" value="closed" checked><span>Closed</span></label>
-        <label><input type="radio" name="cover" value="open"><span>Open</span></label>
-      </fieldset>
       <div class="buttons">
-        <button id="sample" class="primary">Print sample</button>
+        <button id="test" class="primary">Print test page</button>
         <button id="open-file">Open a file</button>
         <input type="file" id="file" hidden>
         <button id="clear">Clear</button>
       </div>
       <p class="status" id="status" role="status"></p>
     </section>
+
+    <details class="simulate device" id="simulate">
+      <summary>Simulate a problem</summary>
+      <div class="controls">
+      <fieldset>
+        <legend>Paper level</legend>
+        <label><input type="radio" name="paper" value="ok" checked><span>Loaded</span></label>
+        <label><input type="radio" name="paper" value="low"><span>Low</span></label>
+        <label><input type="radio" name="paper" value="out"><span>Out</span></label>
+      </fieldset>
+      <fieldset>
+        <legend>Cover</legend>
+        <label><input type="radio" name="cover" value="closed" checked><span>Closed</span></label>
+        <label><input type="radio" name="cover" value="open"><span>Open</span></label>
+      </fieldset>
+      </div>
+    </details>
 
     <section aria-labelledby="h-receipts">
       <h2 id="h-receipts">Prints</h2>

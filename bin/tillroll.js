@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { createTillroll } from '../src/server.js';
 import { LANGUAGES } from '../web/core/printer.js';
 import { makePaper, parseLabel } from '../web/core/paper.js';
+import { MODELS, describe, findModel } from '../web/core/models.js';
+import { settingsPath, loadSettings } from '../src/settings.js';
 import { NAME, DEFAULT_DRIVER, defaultPrinter, keepDefault, elevate, installed, installScript, uninstallScript } from '../src/windows-printer.js';
 
 const HELP = `tillroll: a fake receipt and label printer for developers
@@ -12,13 +14,15 @@ const HELP = `tillroll: a fake receipt and label printer for developers
 Usage: npx tillroll [options]
        npx tillroll install [--port <n>] [--driver <name>]   add tillroll as a Windows printer
        npx tillroll uninstall                                remove it again
+       npx tillroll printers                                 list the printers it can be
 
+  --printer <id>    which printer to be, from "tillroll printers" (default: the last one chosen)
   --port <n>        printer port (default 9100)
   --ui-port <n>     viewer port (default 9101)
-  --width <mm>      receipt paper width, 40 to 112 (default 80)
-  --label <WxH>     load labels instead, such as 50x30 (mm)
-  --dpi <n>         label resolution, 203 or 300 (default 203)
-  --language <name> auto, escpos or pplb (default auto)
+  --width <mm>      load receipt paper of this width for this run
+  --label <WxH>     load labels of this size in mm for this run, such as 50x30
+  --dpi <n>         resolution of a generic label printer, 203 or 300
+  --language <name> auto, escpos or pplb (default: what the printer speaks)
   --host <address>  accept print jobs from other devices, e.g. 0.0.0.0
   --encoding <name> decode text as utf-8, gb18030, shift_jis, big5 or euc-kr
   --no-open         do not open the viewer in a browser
@@ -36,10 +40,11 @@ try {
     options: {
       port: { type: 'string', default: '9100' },
       'ui-port': { type: 'string', default: '9101' },
-      width: { type: 'string', default: '80' },
+      printer: { type: 'string' },
+      width: { type: 'string' },
       label: { type: 'string' },
       dpi: { type: 'string', default: '203' },
-      language: { type: 'string', default: 'auto' },
+      language: { type: 'string' },
       host: { type: 'string', default: '127.0.0.1' },
       encoding: { type: 'string' },
       driver: { type: 'string', default: DEFAULT_DRIVER },
@@ -61,9 +66,13 @@ const portNumber = (name) => {
   return n;
 };
 const command = commands[0];
-if (commands.length > 1 || (command && !['install', 'uninstall'].includes(command))) fail(`unknown command "${commands.join(' ')}"
+if (commands.length > 1 || (command && !['install', 'uninstall', 'printers'].includes(command))) fail(`unknown command "${commands.join(' ')}"
 
 ${HELP}`);
+if (command === 'printers') {
+  for (const m of MODELS) console.log(`  ${m.id.padEnd(20)} ${`${m.brand} ${m.name}`.padEnd(24)} ${describe(m)}`);
+  process.exit(0);
+}
 if (command) {
   if (command === 'install' && portNumber('port') === 0) fail('--port must be a fixed number to install');
   if (process.platform !== 'win32') fail(`${command} only works on Windows. On macOS and Linux, add a raw CUPS printer at socket://localhost:9100`);
@@ -86,10 +95,23 @@ if (command) {
   process.exit(0);
 }
 
-if (!LANGUAGES.includes(o.language)) fail(`--language must be ${LANGUAGES.join(', ')}`);
-let paper;
+if (o.language !== undefined && !LANGUAGES.includes(o.language)) fail(`--language must be ${LANGUAGES.join(', ')}`);
+if (o.width !== undefined && o.label !== undefined) fail('choose --width or --label, not both');
+const file = settingsPath();
+let model = null;
+if (o.printer !== undefined) {
+  model = findModel(o.printer);
+  if (!model) fail(`unknown printer "${o.printer}". See the list with: npx tillroll printers`);
+}
+// Asking for paper of the other kind means a generic printer of that kind.
+const kind = o.label !== undefined ? 'label' : o.width !== undefined ? 'roll' : null;
+const last = findModel(loadSettings(file).printer ?? '');
+if (kind && !model && last?.kind !== kind) model = findModel(kind === 'label' ? 'generic-label' : 'generic-receipt');
+let paper = null;
 try {
-  paper = o.label === undefined ? makePaper({ type: 'roll', width: Number(o.width) }) : parseLabel(o.label, Number(o.dpi));
+  const m = model ?? last ?? findModel('generic-receipt');
+  if (kind === 'label') paper = parseLabel(o.label, Number(o.dpi), m);
+  if (kind === 'roll') paper = makePaper({ type: 'roll', width: Number(o.width) }, m);
 } catch (e) {
   fail(e.message);
 }
@@ -97,7 +119,7 @@ if (o.encoding) {
   try { new TextDecoder(o.encoding); } catch { fail(`unknown encoding "${o.encoding}"`); }
 }
 
-const app = createTillroll({ port: portNumber('port'), uiPort: portNumber('ui-port'), host: o.host, paper, language: o.language, encoding: o.encoding });
+const app = createTillroll({ port: portNumber('port'), uiPort: portNumber('ui-port'), host: o.host, printer: model?.id, paper, language: o.language, settingsFile: file, encoding: o.encoding });
 try {
   await app.listen();
 } catch (e) {
@@ -105,7 +127,7 @@ try {
 }
 
 const url = `http://localhost:${app.uiPort}`;
-console.log(`\n  Printer  ${o.host === '127.0.0.1' ? 'localhost' : o.host}:${app.port}\n  Viewer   ${url}\n\n  Press Ctrl+C to stop.\n`);
+console.log(`\n  Printing as  ${app.model.brand} ${app.model.name}\n  Printer  ${o.host === '127.0.0.1' ? 'localhost' : o.host}:${app.port}\n  Viewer   ${url}\n\n  Press Ctrl+C to stop.\n`);
 
 if (!o['no-open'] && process.stdout.isTTY && !process.env.CI) {
   const [cmd, args] = { win32: ['cmd', ['/c', 'start', '', url]], darwin: ['open', [url]] }[process.platform] ?? ['xdg-open', [url]];

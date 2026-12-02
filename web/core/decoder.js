@@ -36,8 +36,9 @@ function isWide(ch) {
 }
 
 export class Decoder {
-  constructor({ width = 576, paper = { dots: width }, encoding = null, state = { paper: 'ok', cover: 'closed' }, onReceipt, onReply, onEvent } = {}) {
+  constructor({ width = 576, paper = { dots: width }, model = null, encoding = null, state = { paper: 'ok', cover: 'closed' }, onReceipt, onReply, onEvent } = {}) {
     this.nextPaper = paper;
+    this.model = model;
     this.encoding = encoding;
     this.state = state;
     this.onReceipt = onReceipt ?? (() => {});
@@ -166,7 +167,10 @@ export class Decoder {
     const at = this.base + start;
     // A command mutates state only after it has read all its bytes, so a retry is safe.
     const result = this.control(b);
-    const [name, detail, unknown, after] = result;
+    let [name, detail, unknown, after] = result;
+    // A command for hardware this model does not have. A real one ignores it.
+    if (name === 'Cut' && this.model?.cutter === false) [detail, unknown, after] = [`this printer has no cutter, so the paper is torn off here`, true, () => this.finish(null)];
+    if (name === 'Open drawer' && this.model?.drawer === false) [detail, unknown, after] = ['this printer has no cash drawer port', true, null];
     this.flushText();
     this.log(this.buf.subarray(start, this.pos), at, name, detail, unknown);
     after?.();
@@ -282,7 +286,7 @@ export class Decoder {
   }
 
   printerInfo(n) {
-    const text = { 65: '1.0', 66: 'tillroll', 67: 'Virtual', 68: '000001' }[n];
+    const text = { 65: '1.0', 66: this.model?.brand ?? 'tillroll', 67: this.model?.name ?? 'Virtual', 68: '000001' }[n];
     if (text) this.reply(0x5f, ...Array.from(text, (c) => c.charCodeAt(0)), 0);
     else this.reply(n === 1 || n === 49 ? 0x20 : 0x02);
   }

@@ -5,6 +5,9 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { createTillroll } from '../src/server.js';
 import { sampleReceipt } from '../web/core/sample.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 async function start(t, options = {}) {
   const app = createTillroll({ port: 0, uiPort: 0, idleMs: 150, ...options });
@@ -149,6 +152,8 @@ test('paper is changed from the viewer, for new jobs and idle connections', asyn
   t.after(() => s.destroy());
   s.write(Uint8Array.of(0x10, 4, 1));
   await once(s, 'data');
+  assert.equal((await post(app, '/api/paper', '{"type":"label","width":50,"height":30}')).status, 400);
+  assert.equal((await post(app, '/api/printer', '{"id":"generic-label"}')).status, 204);
   assert.equal((await post(app, '/api/paper', '{"type":"label","width":50,"height":30}')).status, 204);
   s.write('idle\n');
   (await connect(app)).end('new\n');
@@ -172,6 +177,39 @@ test('a label sent over TCP is recognised, and one held by an open cover keeps i
     assert.equal(r.drawing, true);
     assert.deepEqual([...Buffer.from(r.items[0].bits, 'base64')], [0x10, 4, 1, 0x10, 4, 2, 1, 2, 3, 4].map((b) => ~b & 255));
   }
+});
+
+test('each printer keeps its own paper, saved for the next run', async (t) => {
+  const settingsFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'tillroll-')), 'settings.json');
+  t.after(() => rmSync(path.dirname(settingsFile), { recursive: true, force: true }));
+  const app = await start(t, { settingsFile });
+  assert.equal(app.model.id, 'generic-receipt');
+  assert.equal((await post(app, '/api/printer', '{"id":"argox-cp-3140l"}')).status, 204);
+  assert.deepEqual([app.paper.dpi, app.paper.type], [300, 'label']);
+  assert.equal((await post(app, '/api/paper', '{"type":"label","width":55,"height":28}')).status, 204);
+  assert.equal((await post(app, '/api/paper', '{"type":"roll","width":80}')).status, 400);
+  assert.equal((await post(app, '/api/paper', '{"type":"label","width":110,"height":28}')).status, 400);
+  assert.equal((await post(app, '/api/printer', '{"id":"epson-tm-t88vii"}')).status, 204);
+  assert.equal(app.paper.dots, 512);
+  for (const bad of ['{"id":"nope"}', '{"id":"__proto__"}', '{}', 'null']) assert.equal((await post(app, '/api/printer', bad)).status, 400, bad);
+  assert.equal((await post(app, '/api/printer', '{"id":"argox-cp-3140l"}')).status, 204);
+  assert.deepEqual([app.paper.width, app.paper.height], [55, 28]);
+  app.close();
+  const again = await start(t, { settingsFile });
+  assert.deepEqual([again.model.id, again.paper.width, again.paper.height, again.paper.labelDots], ['argox-cp-3140l', 55, 28, 331]);
+  writeFileSync(settingsFile, '{broken');
+  assert.equal((await start(t, { settingsFile })).model.id, 'generic-receipt');
+});
+
+test('a receipt printer only reads receipts, and says what it is', async (t) => {
+  const app = await start(t, { printer: 'epson-tm-t88vii' });
+  (await connect(app)).end('N\nq400\nP1\n');
+  await until(() => app.receipts.length === 1);
+  assert.equal(app.receipts[0].drawing, undefined);
+  const s = await connect(app);
+  t.after(() => s.destroy());
+  s.write(Uint8Array.of(0x1d, 0x49, 67));
+  assert.equal(String((await once(s, 'data'))[0]).slice(1, -1), 'TM-T88VII');
 });
 
 test('a port already in use is reported clearly', async (t) => {
